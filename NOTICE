@@ -1,0 +1,6 @@
+omni-voice-natural
+Based on OmniVoice by Xiaomi Corp. and the k2-fsa authors (https://github.com/k2-fsa/OmniVoice), Apache License 2.0.
+
+Changes from upstream (commit e3c7218):
+- README: fork notice added at the top.
+- Removed upstream's PyPI publish and stale-issue workflows.
