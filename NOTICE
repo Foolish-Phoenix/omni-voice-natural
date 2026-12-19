@@ -4,3 +4,8 @@ Based on OmniVoice by Xiaomi Corp. and the k2-fsa authors (https://github.com/k2
 Changes from upstream (commit e3c7218):
 - README: fork notice added at the top.
 - Removed upstream's PyPI publish and stale-issue workflows.
+- balaur/: relaxed-narration reader picking (word timing, forced alignment, LibriTTS-R selection), fetching the
+  chosen utterances, an 8 GB LoRA training config and image, a checkpoint judge, and the Triton libcuda fix.
+- balaur/selection/: the chosen LibriTTS-R utterance ids and reader measures (no audio), with attribution.
+- setup-training.ps1: builds and runs the training image on a Windows PC (Docker Desktop, NVIDIA card).
+- tests/balaur/: tests for the above.

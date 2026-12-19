@@ -1,0 +1,69 @@
+#!/bin/bash
+# Balaur - Lyra's relaxed-narration LoRA, run inside the training image (setup-training.ps1 starts it).
+#   bash balaur/train.sh fetch | tokenize | trial | train | judge | merge NAME STEP
+# Everything is written under /work (E:\Balaur\lyra-training on the PC).
+set -euo pipefail
+cd /src
+export TRITON_LIBCUDA_PATH="$(python -m balaur.triton_libcuda)"
+
+WORK=/work
+DATA=$WORK/data
+TOKENS=$DATA/tokens
+CONFIG=balaur/config/train_config_lyra_lora.json
+DATA_CONFIG=balaur/config/data_config_lyra.json
+RUN=$WORK/exp/lyra
+TRIAL=$WORK/exp/trial
+TOKENIZER=bosonai/higgs-audio-v2-tokenizer
+
+fetch() {
+  python -m balaur.fetch_selection --selection balaur/selection/utterances.tsv --out "$DATA"
+}
+
+tokenize() {
+  for split in train dev; do
+    if [ -f "$TOKENS/$split/data.lst" ]; then echo "Tokens for $split already made"; continue; fi
+    python -m omnivoice.scripts.extract_audio_tokens \
+      --input_jsonl "$DATA/$split.jsonl" \
+      --tar_output_pattern "$TOKENS/$split/audios/shard-%06d.tar" \
+      --jsonl_output_pattern "$TOKENS/$split/txts/shard-%06d.jsonl" \
+      --tokenizer_path "$TOKENIZER" \
+      --nj_per_gpu 1 \
+      --shuffle True
+  done
+}
+
+# Latest checkpoint folder of a run, or nothing
+latest() {
+  ls -d "$1"/checkpoint-* 2>/dev/null | sort -t- -k2 -n | tail -1
+}
+
+# A copy of the config: $1 output file, $2 steps, $3 save/eval steps, $4 checkpoint to resume from (may be empty)
+config_copy() {
+  python - "$CONFIG" "$1" "$2" "$3" "${4:-}" <<'PY'
+import json, sys
+src, dst, steps, every, resume = sys.argv[1:6]
+c = json.load(open(src))
+c.update(steps=int(steps), save_steps=int(every), eval_steps=int(every), resume_from_checkpoint=resume or None)
+json.dump(c, open(dst, "w"), indent=4)
+PY
+}
+
+train_run() { # $1 output folder, $2 steps, $3 save every
+  mkdir -p "$1"
+  config_copy "$1/run_config.json" "$2" "$3" "$(latest "$1")"
+  accelerate launch --num_processes 1 -m omnivoice.cli.train \
+    --train_config "$1/run_config.json" --data_config "$DATA_CONFIG" --output_dir "$1"
+}
+
+case "${1:-help}" in
+  fetch) fetch ;;
+  tokenize) tokenize ;;
+  trial) fetch; tokenize; rm -rf "$TRIAL"; train_run "$TRIAL" 50 50 ;;
+  train) fetch; tokenize; train_run "$RUN" "$(python -c "import json;print(json.load(open('$CONFIG'))['steps'])")" 500 ;;
+  judge) python -m balaur.judge --runs "$RUN" --voices /voices --work "$WORK" ;;
+  merge)
+    name="${2:?name}"; step="${3:?checkpoint step}"
+    omnivoice-merge-lora --base_model k2-fsa/OmniVoice --lora_adapter "$RUN/checkpoint-$step" \
+      --output_dir "$WORK/merged/$name" ;;
+  *) echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP"; exit 2 ;;
+esac

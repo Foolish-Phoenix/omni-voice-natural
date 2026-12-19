@@ -1,0 +1,80 @@
+# Balaur - trains Lyra's relaxed-narration LoRA on this PC's graphics card (balaur/README.md).
+# Run in PowerShell as administrator, from anywhere:
+#   powershell -ExecutionPolicy Bypass -File setup-training.ps1 -Stage trial
+#   ... -Stage full                          (hours; safe to stop and run again - it resumes)
+#   ... -Stage judge                         (renders test passages per checkpoint, writes judge\report.md)
+#   ... -Stage merge -Checkpoint 2500 -Name lyra-relaxed
+# Everything goes to E:\Balaur\lyra-training. OmniVoice (Lyra's reading) is stopped while this runs and started again after.
+
+param(
+  [ValidateSet('trial', 'full', 'judge', 'merge')][string]$Stage = 'trial',
+  [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
+  [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
+  [int]$Checkpoint = 0,
+  [ValidatePattern('^[a-z0-9-]{1,40}$')][string]$Name = 'lyra-relaxed',
+  [string]$Branch = 'main'
+)
+$ErrorActionPreference = 'Stop'
+$Image = 'balaur-lyra-training'
+$Zip = "https://codeload.github.com/Foolish-Phoenix/omni-voice-natural/zip/refs/heads/$Branch"
+$NeedMiB = 7000
+
+function Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
+function Stop-With([string]$Text) { Write-Host "`n$Text" -ForegroundColor Yellow; exit 1 }
+
+$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+  [Security.Principal.WindowsBuiltInRole]::Administrator)
+if (-not $admin) { Stop-With 'Open PowerShell with "Run as administrator" and run this again.' }
+if ($Stage -eq 'merge' -and $Checkpoint -le 0) { Stop-With 'Merge needs -Checkpoint <step>, e.g. -Checkpoint 2500 (from judge\report.md).' }
+
+Step 'Docker'
+$ErrorActionPreference = 'Continue'
+docker info *> $null
+if ($LASTEXITCODE -ne 0) { Stop-With 'Docker is not running - open Docker Desktop, wait for "Engine running", then run this again.' }
+
+Step 'Code (omni-voice-natural)'
+New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+$src = Join-Path $Dir 'src'
+$zipFile = Join-Path $Dir 'src.zip'
+Invoke-WebRequest $Zip -OutFile $zipFile -UseBasicParsing
+if (Test-Path $src) { Remove-Item -Recurse -Force $src }
+Expand-Archive $zipFile -DestinationPath (Join-Path $Dir 'unzip') -Force
+Move-Item (Get-ChildItem (Join-Path $Dir 'unzip') | Select-Object -First 1).FullName $src
+Remove-Item -Recurse -Force (Join-Path $Dir 'unzip'), $zipFile
+
+Step 'Building the training image (the first build downloads a few GB)'
+docker build -f (Join-Path $src 'balaur\Dockerfile') -t $Image $src
+if ($LASTEXITCODE -ne 0) { Stop-With 'Building the image failed - send Claude the lines above.' }
+
+Step 'Graphics card'
+# Lyra's reading and training do not fit on the card together
+docker stop balaur-omnivoice *> $null
+Start-Sleep -Seconds 3
+$free = [int](nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits | Select-Object -First 1)
+if ($free -lt $NeedMiB) {
+  $running = (docker ps --format '{{.Names}}') -join ', '
+  docker start balaur-omnivoice *> $null
+  Stop-With "Only $free MiB of the graphics card's memory is free - training needs about $NeedMiB MiB. Running containers: $running. Stop the one using the card (Chatterbox: docker stop chatterbox-tts-api-uv-gpu) and close games or other GPU programs, then run this again."
+}
+Write-Host "$free MiB free"
+
+$runArgs = switch ($Stage) {
+  'trial' { @('trial') }
+  'full'  { @('train') }
+  'judge' { @('judge') }
+  'merge' { @('merge', $Name, "$Checkpoint") }
+}
+Step "Running: $($runArgs -join ' ')"
+docker run --rm --gpus all --shm-size 8g -v "${Dir}:/work" -v "${Voices}:/voices:ro" $Image bash balaur/train.sh @runArgs
+$code = $LASTEXITCODE
+
+Step 'Starting Lyra''s reading again'
+docker start balaur-omnivoice *> $null
+if ($code -ne 0) { Stop-With 'The run stopped with an error - send Claude the last 30 lines above.' }
+
+switch ($Stage) {
+  'trial' { Write-Host "`nTrial done: it fits on the card. Next: -Stage full (several hours; run again to resume if it stops)." -ForegroundColor Green }
+  'full'  { Write-Host "`nTraining done. Next: -Stage judge." -ForegroundColor Green }
+  'judge' { Write-Host "`nDone. Read $Dir\judge\report.md and listen to the top picks in $Dir\judge." -ForegroundColor Green }
+  'merge' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo)." -ForegroundColor Green }
+}
