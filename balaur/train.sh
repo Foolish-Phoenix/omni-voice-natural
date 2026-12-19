@@ -32,9 +32,16 @@ tokenize() {
   done
 }
 
-# Latest checkpoint folder of a run, or nothing
+# Latest fully saved checkpoint of a run (adapter and optimizer state both there), or nothing
 latest() {
-  ls -d "$1"/checkpoint-* 2>/dev/null | sort -t- -k2 -n | tail -1
+  local best="" step=0 d n
+  for d in "$1"/checkpoint-*; do
+    if [ -f "$d/adapter_model.safetensors" ] && [ -f "$d/optimizer.bin" ]; then
+      n="${d##*checkpoint-}"
+      if [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -gt "$step" ]; then step=$n; best=$d; fi
+    fi
+  done
+  echo "$best"
 }
 
 # A copy of the config: $1 output file, $2 steps, $3 save/eval steps, $4 checkpoint to resume from (may be empty)

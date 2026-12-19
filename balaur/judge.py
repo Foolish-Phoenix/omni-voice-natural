@@ -26,6 +26,7 @@ MAX_LIKENESS_LOSS = 0.03
 EVAL_MODELS = "k2-fsa/TTS_eval_models"
 WHISPER = "small.en"
 SIM_RATE = 16000
+SEED = 1234
 
 STEP = re.compile(r"checkpoint-(\d+)$")
 
@@ -40,8 +41,9 @@ class Result(NamedTuple):
 
 
 def _score(r: Result, base: Result) -> float:
-    """Small-word share plus phrase gap, the gap scaled to the base so both weigh the same."""
-    return r.share + r.gap / base.gap * base.share
+    """Small-word share plus phrase gap, the gap scaled to the base so both weigh the same (seconds when the base
+    has no gaps at all)."""
+    return r.share + (r.gap / base.gap * base.share if base.gap > 0 else r.gap)
 
 
 def rank(base: Result, candidates: list, top: int = 3) -> list:
@@ -79,6 +81,11 @@ def word_errors(reference: str, heard: str) -> tuple:
         for j, h in enumerate(hyp, 1):
             prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (r != h))
     return row[-1], len(ref)
+
+
+def needs_reading(out: str, name: str, count: int) -> bool:
+    """A reading is done when all its passages are on disk (a rerun after a crash reads only what is missing)."""
+    return not all(os.path.exists(os.path.join(out, name, f"{i}.wav")) for i in range(1, count + 1))
 
 
 def _checkpoints(runs: str) -> list:
@@ -187,10 +194,14 @@ def main() -> None:
         with open(saved) as fh:
             done = {r["name"]: Result(**r) for r in map(json.loads, fh) if r}
 
+    # the measuring models first: a missing one stops here, not after an hour of reading
+    whisper = WhisperModel(WHISPER, device="cuda", compute_type="float16")
+    sim_model = _similarity_model()
+
     readings = [("base", "")] + _checkpoints(args.runs)
     reference = os.path.join(out, "lyra-clip.wav")
     for name, adapter in readings:
-        if name in done:
+        if name in done or (os.path.exists(reference) and not needs_reading(out, name, len(texts))):
             continue
         model = _load_model(adapter)
         if not os.path.exists(reference):
@@ -199,6 +210,7 @@ def main() -> None:
                      model.sampling_rate)
         os.makedirs(os.path.join(out, name), exist_ok=True)
         for i, text in enumerate(texts, 1):
+            torch.manual_seed(SEED + i)  # the same draw for every reading, so they differ by the model only
             audio = model.generate(text=text, voice_clone_prompt=prompt, generation_config=config)[0]
             sf.write(os.path.join(out, name, f"{i}.wav"), audio, model.sampling_rate)
         del model
@@ -206,8 +218,6 @@ def main() -> None:
         torch.cuda.empty_cache()
         print(f"Read: {name}", flush=True)
 
-    whisper = WhisperModel(WHISPER, device="cuda", compute_type="float16")
-    sim_model = _similarity_model()
     reference_emb = _embedding(sim_model, reference)
     for name, _ in readings:
         if name in done:

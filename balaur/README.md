@@ -17,7 +17,7 @@ Download `setup-training.ps1` from this repository and run it with a stage:
 
 Everything is in `E:\Balaur\lyra-training`: `data\` (recordings, ~3 GB, plus tokens), `exp\` (checkpoints, ~2 GB
 each – delete the ones you don't keep), `judge\` (renders and `report.md`), `merged\`, `hf\` (model downloads).
-Lyra's reading (`balaur-omnivoice`) is stopped while a stage runs and started again after. Chatterbox must be
+Lyra's reading (`balaur-omnivoice`) is stopped while a stage runs and started again after – only if it was running before, also when you stop a run with Ctrl+C. Chatterbox must be
 stopped (`docker stop chatterbox-tts-api-uv-gpu`).
 
 The recordings are downloaded in LibriTTS-R's own batches (about 400 MB each), and each batch is deleted once its

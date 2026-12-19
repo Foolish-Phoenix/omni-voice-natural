@@ -37,3 +37,14 @@ def test_syllables():
 
 def test_sentence_ends():
     assert sentence_ends('He ran. "Stop!" she said; then left') == {1, 2, 4}
+
+
+def test_one_letter_words_left_out_of_small_words():
+    words = [Word("a", 0.0, 0.02), Word("i", 0.1, 0.12), Word("garden", 0.2, 0.6), Word("roses", 0.7, 1.1)]
+    assert small_word_share(words) is None
+
+
+def test_phrase_gap_counts_occasional_pauses():
+    # most words touch, one pause of 0.3 s inside the sentence: a median would say 0
+    words = [Word("one", 0.0, 0.3), Word("two", 0.3, 0.6), Word("three", 0.6, 0.9), Word("four", 1.2, 1.5)]
+    assert abs(phrase_gap(words, set()) - 0.1) < 1e-9

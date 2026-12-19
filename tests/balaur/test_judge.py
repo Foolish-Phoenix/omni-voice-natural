@@ -69,3 +69,19 @@ def test_shipped_passages_load():
 
     shipped = passages([os.path.join(os.path.dirname(__file__), "..", "..", "balaur", "passages.txt")])
     assert len(shipped) == 7
+
+
+def test_zero_base_gap_does_not_crash():
+    base = BASE._replace(gap=0.0)
+    assert [r.name for r in rank(base, [ckpt("a", gap=0.0, share=0.6), ckpt("b", gap=0.0, share=0.5)])] == ["b", "a"]
+
+
+def test_finished_readings_are_not_read_again(tmp_path):
+    from balaur.judge import needs_reading
+
+    (tmp_path / "step-500").mkdir()
+    for i in (1, 2):
+        (tmp_path / "step-500" / f"{i}.wav").write_bytes(b"x")
+    assert needs_reading(str(tmp_path), "step-500", 2) is False
+    assert needs_reading(str(tmp_path), "step-500", 3) is True
+    assert needs_reading(str(tmp_path), "step-1000", 2) is True

@@ -10,6 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev &
 WORKDIR /src
 COPY pyproject.toml README.md ./
 COPY omnivoice ./omnivoice
-RUN pip install -e ".[lora]" faster-whisper pyarrow huggingface_hub
+# s3prl: the speaker-likeness model (WavLM) the judge uses is loaded through it
+RUN pip install -e ".[lora]" faster-whisper pyarrow huggingface_hub s3prl
 COPY balaur ./balaur
 CMD ["bash", "balaur/train.sh", "help"]

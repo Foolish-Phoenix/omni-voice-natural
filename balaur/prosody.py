@@ -53,7 +53,8 @@ def _per_syllable(words: list) -> list:
 
 def small_word_share(words: list) -> Optional[float]:
     """Seconds per syllable of small words compared with the other words (lower = lighter)."""
-    small = _per_syllable([w for w in words if plain(w.text) in FUNCTION_WORDS])
+    # one-letter words ("a", "I") are left out: their length says little and their share differs with the text
+    small = _per_syllable([w for w in words if plain(w.text) in FUNCTION_WORDS and len(plain(w.text)) > 1])
     other = _per_syllable([w for w in words if plain(w.text) and plain(w.text) not in FUNCTION_WORDS])
     if len(small) < MIN_GROUP_WORDS or len(other) < MIN_GROUP_WORDS:
         return None
@@ -61,9 +62,9 @@ def small_word_share(words: list) -> Optional[float]:
 
 
 def phrase_gap(words: list, sentence_ends: set) -> Optional[float]:
-    """Median silence between neighbouring words inside a sentence."""
+    """Average silence between neighbouring words inside a sentence (most joins are 0 in connected speech)."""
     gaps = [max(0.0, words[i + 1].start - words[i].end) for i in range(len(words) - 1) if i not in sentence_ends]
-    return median(gaps) if len(gaps) >= MIN_GAPS else None
+    return sum(gaps) / len(gaps) if len(gaps) >= MIN_GAPS else None
 
 
 def pace_wpm(words: list) -> Optional[float]:

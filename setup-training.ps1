@@ -17,7 +17,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $Image = 'balaur-lyra-training'
 $Zip = "https://codeload.github.com/Foolish-Phoenix/omni-voice-natural/zip/refs/heads/$Branch"
-$NeedMiB = 7000
+$NeedMiB = 6500   # 8 GB card; Windows and a browser may hold 0.5-1.2 GB of it when it also drives the monitor
 
 function Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 function Stop-With([string]$Text) { Write-Host "`n$Text" -ForegroundColor Yellow; exit 1 }
@@ -47,13 +47,17 @@ docker build -f (Join-Path $src 'balaur\Dockerfile') -t $Image $src
 if ($LASTEXITCODE -ne 0) { Stop-With 'Building the image failed - send Claude the lines above.' }
 
 Step 'Graphics card'
-# Lyra's reading and training do not fit on the card together
+# Lyra's reading and training do not fit on the card together. Remember whether it was running, so it is only
+# started again then (the user sometimes stops it on purpose to use Chatterbox).
+$wasReading = [bool](docker ps -q -f name=^balaur-omnivoice$)
+function Restore-Reading { if ($wasReading) { docker start balaur-omnivoice *> $null; Write-Host "Lyra's reading (OmniVoice) is running again." } }
 docker stop balaur-omnivoice *> $null
 Start-Sleep -Seconds 3
 $free = [int](nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits | Select-Object -First 1)
 if ($free -lt $NeedMiB) {
   $running = (docker ps --format '{{.Names}}') -join ', '
-  docker start balaur-omnivoice *> $null
+  nvidia-smi --query-compute-apps=process_name,used_memory --format=csv,noheader
+  Restore-Reading
   Stop-With "Only $free MiB of the graphics card's memory is free - training needs about $NeedMiB MiB. Running containers: $running. Stop the one using the card (Chatterbox: docker stop chatterbox-tts-api-uv-gpu) and close games or other GPU programs, then run this again."
 }
 Write-Host "$free MiB free"
@@ -65,11 +69,15 @@ $runArgs = switch ($Stage) {
   'merge' { @('merge', $Name, "$Checkpoint") }
 }
 Step "Running: $($runArgs -join ' ')"
-docker run --rm --gpus all --shm-size 8g -v "${Dir}:/work" -v "${Voices}:/voices:ro" $Image bash balaur/train.sh @runArgs
-$code = $LASTEXITCODE
-
-Step 'Starting Lyra''s reading again'
-docker start balaur-omnivoice *> $null
+$code = 1
+try {
+  # --name: Ctrl+C here stops the training container too (docker stop below)
+  docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${Voices}:/voices:ro" $Image bash balaur/train.sh @runArgs
+  $code = $LASTEXITCODE
+} finally {
+  docker stop balaur-lyra-run *> $null
+  Restore-Reading
+}
 if ($code -ne 0) { Stop-With 'The run stopped with an error - send Claude the last 30 lines above.' }
 
 switch ($Stage) {
