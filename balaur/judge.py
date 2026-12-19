@@ -1,0 +1,229 @@
+"""Judge Lyra's checkpoints: the base model and every LoRA checkpoint read the same passages in Lyra's voice,
+then each is measured – small-word share, phrase gaps, pace, Whisper word errors, likeness to Lyra's clip.
+
+    python -m balaur.judge --runs /work/exp/lyra --voices /voices --work /work
+
+Writes /work/judge/<name>/<n>.wav and /work/judge/report.md. Finished readings are kept in
+/work/judge/results.jsonl, so a rerun only does what is missing.
+"""
+
+import argparse
+import glob
+import json
+import os
+import re
+from statistics import mean, median
+from typing import NamedTuple
+
+BASE_MODEL = "k2-fsa/OmniVoice"
+VOICE = "lyra-ov"
+GUIDANCE = 1.5            # the Balaur server's setting
+DENOISE = False           # the Balaur server's setting
+PACE_WINDOW = (150.0, 170.0)
+PACE_SLACK = 0.05
+MAX_EXTRA_WER = 0.02
+MAX_LIKENESS_LOSS = 0.03
+EVAL_MODELS = "k2-fsa/TTS_eval_models"
+WHISPER = "small.en"
+SIM_RATE = 16000
+
+STEP = re.compile(r"checkpoint-(\d+)$")
+
+
+class Result(NamedTuple):
+    name: str
+    share: float
+    gap: float
+    wpm: float
+    wer: float
+    similarity: float
+
+
+def _score(r: Result, base: Result) -> float:
+    """Small-word share plus phrase gap, the gap scaled to the base so both weigh the same."""
+    return r.share + r.gap / base.gap * base.share
+
+
+def rank(base: Result, candidates: list, top: int = 3) -> list:
+    def passes(r: Result) -> bool:
+        in_window = PACE_WINDOW[0] <= r.wpm <= PACE_WINDOW[1]
+        near_base = abs(r.wpm - base.wpm) <= PACE_SLACK * base.wpm
+        return (r.wer <= base.wer + MAX_EXTRA_WER and r.similarity >= base.similarity - MAX_LIKENESS_LOSS
+                and (in_window or near_base))
+
+    return sorted((r for r in candidates if passes(r)), key=lambda r: (_score(r, base), r.name))[:top]
+
+
+# ---------------------------------------------------------------- reading and measuring (needs the GPU)
+
+def passages(paths: list) -> list:
+    """Paragraphs separated by blank lines; lines starting with # are notes."""
+    out = []
+    for path in paths:
+        if not os.path.exists(path):
+            continue
+        with open(path) as fh:
+            text = "\n".join(line for line in fh.read().splitlines() if not line.startswith("#"))
+        out.extend(" ".join(p.split()) for p in text.split("\n\n") if p.strip())
+    return out
+
+
+def word_errors(reference: str, heard: str) -> tuple:
+    """(edits, reference words) – word-level edit distance on alignable words."""
+    from balaur.align import alignable_words
+
+    ref, hyp = alignable_words(reference), alignable_words(heard)
+    row = list(range(len(hyp) + 1))
+    for i, r in enumerate(ref, 1):
+        prev, row[0] = row[0], i
+        for j, h in enumerate(hyp, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (r != h))
+    return row[-1], len(ref)
+
+
+def _checkpoints(runs: str) -> list:
+    found = [(int(STEP.search(p).group(1)), p) for p in glob.glob(os.path.join(runs, "checkpoint-*")) if STEP.search(p)]
+    return [(f"step-{n}", p) for n, p in sorted(found)
+            if os.path.exists(os.path.join(p, "adapter_config.json"))]
+
+
+def _load_model(adapter: str = ""):
+    import torch
+    from omnivoice import OmniVoice
+
+    model = OmniVoice.from_pretrained(BASE_MODEL, device_map="cuda:0", dtype=torch.float16)
+    if adapter:
+        from omnivoice.utils.lora import load_lora_adapter
+
+        model = load_lora_adapter(model, adapter)
+    return model
+
+
+def _similarity_model():
+    import torch
+    from huggingface_hub import snapshot_download
+    from omnivoice.eval.models.ecapa_tdnn_wavlm import ECAPA_TDNN_WAVLM
+
+    root = snapshot_download(EVAL_MODELS, allow_patterns=["speaker_similarity/wavlm_large*"])
+    model = ECAPA_TDNN_WAVLM(feat_dim=1024, channels=512, emb_dim=256, sr=SIM_RATE,
+                             ssl_model_path=os.path.join(root, "speaker_similarity/wavlm_large/"))
+    state = torch.load(os.path.join(root, "speaker_similarity/wavlm_large_finetune.pth"), map_location="cpu")
+    model.load_state_dict(state["model"], strict=False)
+    return model.to("cuda:0").eval()
+
+
+def _embedding(model, path: str):
+    import torch
+    from omnivoice.eval.utils import load_eval_waveform
+
+    with torch.no_grad():
+        return model([load_eval_waveform(path, SIM_RATE, device=torch.device("cuda:0"), max_seconds=120)])
+
+
+def _measure(name: str, wavs: list, texts: list, reference_emb, whisper, sim_model) -> Result:
+    import soundfile as sf
+    import torch
+
+    from balaur.align import align
+    from balaur.prosody import pace_wpm, phrase_gap, sentence_ends, small_word_share
+
+    shares, gaps, paces, edits, total, likeness = [], [], [], 0, 0, []
+    for path, text in zip(wavs, texts):
+        wav, rate = sf.read(path, dtype="float32")
+        words = align(wav, rate, text)
+        if words:
+            values = (small_word_share(words), phrase_gap(words, sentence_ends(" ".join(w.text for w in words))),
+                      pace_wpm(words))
+            if None not in values:
+                shares.append(values[0]), gaps.append(values[1]), paces.append(values[2])
+        segments, _ = whisper.transcribe(path, language="en", beam_size=5)
+        e, n = word_errors(text, " ".join(s.text for s in segments))
+        edits, total = edits + e, total + n
+        likeness.append(float(torch.nn.functional.cosine_similarity(reference_emb, _embedding(sim_model, path), dim=-1)))
+    if not shares:
+        raise RuntimeError(f"{name}: no passage could be measured")
+    return Result(name, median(shares), median(gaps), median(paces), edits / max(total, 1), mean(likeness))
+
+
+def _report(base: Result, results: list, top: list, path: str) -> None:
+    chosen = {r.name for r in top}
+    lines = ["# Lyra checkpoints", "",
+             "Lower small-word share and phrase gap = lighter, more blended reading. Gated: faster or slower than "
+             "150–170 wpm (and more than 5 % off the base), > 2 points more word errors, or > 0.03 less like Lyra.", "",
+             "| reading | small-word share | phrase gap (s) | words/min | word errors | likeness | verdict |",
+             "|---|---|---|---|---|---|---|"]
+    for r in [base] + results:
+        verdict = "base" if r is base else ("**top pick**" if r.name in chosen else
+                                             ("passes" if rank(base, [r]) else "gated out"))
+        lines.append(f"| {r.name} | {r.share:.3f} | {r.gap:.3f} | {r.wpm:.0f} | {r.wer:.1%} | {r.similarity:.3f} | {verdict} |")
+    lines += ["", "Listen to: " + (", ".join(f"`judge/{r.name}/`" for r in top) or "none passed – tell Claude")]
+    with open(path, "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+
+def main() -> None:
+    import gc
+
+    import soundfile as sf
+    import torch
+    from faster_whisper import WhisperModel
+    from omnivoice.models.omnivoice import OmniVoiceGenerationConfig, VoiceClonePrompt
+
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--runs", default="/work/exp/lyra")
+    ap.add_argument("--voices", default="/voices")
+    ap.add_argument("--work", default="/work")
+    args = ap.parse_args()
+
+    here = os.path.dirname(__file__)
+    texts = passages([os.path.join(here, "passages.txt"), os.path.join(args.work, "passages-private.txt")])
+    out = os.path.join(args.work, "judge")
+    os.makedirs(out, exist_ok=True)
+    prompt = VoiceClonePrompt.load(os.path.join(args.voices, f"{VOICE}.pt"))
+    config = OmniVoiceGenerationConfig(guidance_scale=GUIDANCE, denoise=DENOISE)
+    saved = os.path.join(out, "results.jsonl")
+    done = {}
+    if os.path.exists(saved):
+        with open(saved) as fh:
+            done = {r["name"]: Result(**r) for r in map(json.loads, fh) if r}
+
+    readings = [("base", "")] + _checkpoints(args.runs)
+    reference = os.path.join(out, "lyra-clip.wav")
+    for name, adapter in readings:
+        if name in done:
+            continue
+        model = _load_model(adapter)
+        if not os.path.exists(reference):
+            tokens = prompt.ref_audio_tokens.to(model.audio_tokenizer.device).unsqueeze(0)
+            sf.write(reference, model.audio_tokenizer.decode(tokens).audio_values[0].cpu().float().numpy().squeeze(),
+                     model.sampling_rate)
+        os.makedirs(os.path.join(out, name), exist_ok=True)
+        for i, text in enumerate(texts, 1):
+            audio = model.generate(text=text, voice_clone_prompt=prompt, generation_config=config)[0]
+            sf.write(os.path.join(out, name, f"{i}.wav"), audio, model.sampling_rate)
+        del model
+        gc.collect()
+        torch.cuda.empty_cache()
+        print(f"Read: {name}", flush=True)
+
+    whisper = WhisperModel(WHISPER, device="cuda", compute_type="float16")
+    sim_model = _similarity_model()
+    reference_emb = _embedding(sim_model, reference)
+    for name, _ in readings:
+        if name in done:
+            continue
+        wavs = [os.path.join(out, name, f"{i}.wav") for i in range(1, len(texts) + 1)]
+        done[name] = _measure(name, wavs, texts, reference_emb, whisper, sim_model)
+        with open(saved, "a") as fh:
+            fh.write(json.dumps(done[name]._asdict()) + "\n")
+        print(f"Measured: {name}", flush=True)
+
+    base = done["base"]
+    results = [done[n] for n, _ in readings[1:]]
+    top = rank(base, results)
+    _report(base, results, top, os.path.join(out, "report.md"))
+    print(f"Top picks: {', '.join(r.name for r in top) or 'none'} – see {out}/report.md")
+
+
+if __name__ == "__main__":
+    main()

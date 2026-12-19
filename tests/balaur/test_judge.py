@@ -1,0 +1,71 @@
+"""Ranking checkpoints for Lyra (Balaur fork)."""
+
+from balaur.judge import Result, rank
+
+BASE = Result("base", share=0.80, gap=0.10, wpm=158.0, wer=0.03, similarity=0.70)
+
+
+def ckpt(name, **kw):
+    values = dict(share=0.60, gap=0.08, wpm=160.0, wer=0.03, similarity=0.70)
+    values.update(kw)
+    return Result(name, **values)
+
+
+def test_gates_out_fast():
+    assert rank(BASE, [ckpt("fast", wpm=190.0, share=0.3)]) == []
+
+
+def test_keeps_pace_close_to_base_outside_window():
+    slow_base = BASE._replace(wpm=145.0)
+    assert [r.name for r in rank(slow_base, [ckpt("near", wpm=148.0)])] == ["near"]
+
+
+def test_gates_out_garbled():
+    assert rank(BASE, [ckpt("garbled", wer=0.08, share=0.3)]) == []
+
+
+def test_gates_out_voice_drift():
+    assert rank(BASE, [ckpt("drift", similarity=0.64, share=0.3)]) == []
+
+
+def test_orders_by_lighter_words():
+    ranked = rank(BASE, [ckpt("mid", share=0.65), ckpt("light", share=0.55), ckpt("heavy", share=0.75)])
+    assert [r.name for r in ranked] == ["light", "mid", "heavy"]
+
+
+def test_gaps_count_too():
+    ranked = rank(BASE, [ckpt("gappy", share=0.60, gap=0.12), ckpt("tight", share=0.60, gap=0.06)])
+    assert [r.name for r in ranked] == ["tight", "gappy"]
+
+
+def test_top_three():
+    ranked = rank(BASE, [ckpt(f"c{i}", share=0.5 + i / 100) for i in range(6)])
+    assert [r.name for r in ranked] == ["c0", "c1", "c2"]
+
+
+def test_none_pass_returns_empty():
+    assert rank(BASE, [ckpt("a", wer=0.2), ckpt("b", wpm=100.0)]) == []
+
+
+def test_word_errors():
+    from balaur.judge import word_errors
+
+    assert word_errors("I heard the splashing of the water.", "I heard the splashing of water") == (1, 7)
+    assert word_errors("Mr. Bennet replied", "mister bennet replied") == (1, 3)
+
+
+def test_passages_skip_notes(tmp_path):
+    from balaur.judge import passages
+
+    f = tmp_path / "p.txt"
+    f.write_text("# note\nFirst line\ncontinues.\n\n# another\nSecond.\n")
+    assert passages([str(f), str(tmp_path / "missing.txt")]) == ["First line continues.", "Second."]
+
+
+def test_shipped_passages_load():
+    import os
+
+    from balaur.judge import passages
+
+    shipped = passages([os.path.join(os.path.dirname(__file__), "..", "..", "balaur", "passages.txt")])
+    assert len(shipped) == 7

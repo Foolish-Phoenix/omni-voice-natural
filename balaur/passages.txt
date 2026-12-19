@@ -1,0 +1,23 @@
+# Test passages for judging Lyra's checkpoints. All public domain (Project Gutenberg texts).
+# Paragraphs are separated by blank lines; lines starting with # are notes and are not read.
+
+# Jane Austen, Pride and Prejudice (1813), chapter 1
+It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife. However little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered as the rightful property of some one or other of their daughters.
+
+# Jane Austen, Pride and Prejudice (1813), chapter 1
+"My dear Mr. Bennet," said his lady to him one day, "have you heard that Netherfield Park is let at last?" Mr. Bennet replied that he had not. "But it is," returned she; "for Mrs. Long has just been here, and she told me all about it."
+
+# Lewis Carroll, Alice's Adventures in Wonderland (1865), chapter 1
+Alice was beginning to get very tired of sitting by her sister on the bank, and of having nothing to do: once or twice she had peeped into the book her sister was reading, but it had no pictures or conversations in it, "and what is the use of a book," thought Alice, "without pictures or conversations?"
+
+# Charles Dickens, A Christmas Carol (1843), stave 1
+Marley was dead: to begin with. There is no doubt whatever about that. The register of his burial was signed by the clergyman, the clerk, the undertaker, and the chief mourner. Scrooge signed it: and Scrooge's name was good upon 'Change, for anything he chose to put his hand to.
+
+# Arthur Conan Doyle, A Scandal in Bohemia (1891)
+To Sherlock Holmes she is always the woman. I have seldom heard him mention her under any other name. In his eyes she eclipses and predominates the whole of her sex. It was not that he felt any emotion akin to love for Irene Adler.
+
+# Kenneth Grahame, The Wind in the Willows (1908), chapter 1
+The Mole had been working very hard all the morning, spring-cleaning his little home. First with brooms, then with dusters; then on ladders and steps and chairs, with a brush and a pail of whitewash; till he had dust in his throat and eyes, and splashes of whitewash all over his black fur, and an aching back and weary arms.
+
+# L. M. Montgomery, Anne of Green Gables (1908), chapter 2
+"Well, now, I'm not so sure about that," said Matthew slowly. "I suppose I could take you home with me if you want to come. It's a long way, and it will be dark before we get there, but we'll manage it somehow, I guess."
