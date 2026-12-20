@@ -1,6 +1,7 @@
 #!/bin/bash
 # Balaur - Lyra's relaxed-narration LoRA, run inside the training image (setup-training.ps1 starts it).
 #   bash balaur/train.sh fetch | tokenize | trial | train | judge | merge NAME STEP
+#   round 3 (continues from round 2's step 1500): round3 | judge3 | blend3 | guide3 | merge3 NAME STEP|BLEND
 #   round 2 (continues from round 1's step 4000): round2 | judge2 | blend2 STEP|BLEND STEP|BLEND [PCT] | guide2 STEP|BLEND [G,G] | merge2 NAME STEP|BLEND
 # Everything is written under /work (E:\Balaur\lyra-training on the PC).
 set -euo pipefail
@@ -27,6 +28,15 @@ DATA2=$WORK/data2
 CONFIG2=balaur/config/train_config_lyra2.json
 DATA_CONFIG2=balaur/config/data_config_lyra2.json
 RUN2=$WORK/exp/lyra2
+# Round 3: book dialogue with moderate pitch + calm narration, on top of round 2's step 1500 (the flow the user
+# chose), judged at guidance 1.4 (the one that softened step 1500's pitch jump)
+ROUND2_STEP=1500
+ROUND2=$WORK/merged/round2
+DATA3=$WORK/data3
+CONFIG3=balaur/config/train_config_lyra3.json
+DATA_CONFIG3=balaur/config/data_config_lyra3.json
+RUN3=$WORK/exp/lyra3
+GUIDANCE3=1.4
 
 fetch() {
   python -m balaur.fetch_selection --selection balaur/selection/utterances.tsv --out "$DATA"
@@ -94,10 +104,12 @@ train_run() { # $1 output folder, $2 steps, $3 save every (CONFIG_SRC / DATA_CON
 
 steps_of() { python -c "import json,sys;print(json.load(open(sys.argv[1]))['steps'])" "$1"; }
 
-# Round 2's adapter for merge2: a step number, or a blend's folder name (blend-1000-1500)
-adapter2() {
-  if [[ "$1" =~ ^[0-9]+$ ]]; then echo "$RUN2/checkpoint-$1"; else echo "$RUN2/$1"; fi
+# A run's adapter: a step number, or a blend's folder name (blend-1000-1500)
+adapter_in() { # $1 run folder, $2 step or blend
+  if [[ "$2" =~ ^[0-9]+$ ]]; then echo "$1/checkpoint-$2"; else echo "$1/$2"; fi
 }
+
+adapter2() { adapter_in "$RUN2" "$1"; }
 
 # A blend's folder name: blend-A-B, with -PCT when the first's share is not 50; a blend going in again is bX
 blend_name() { # $1 first, $2 second (step numbers or blend folder names), $3 first's share in %
@@ -121,6 +133,22 @@ round2() {
     --dialogue "$WORK/dialogue" --expresso "$WORK/expresso" --out "$DATA2"
   tokenize "$DATA2"
   CONFIG_SRC=$CONFIG2 DATA_CONFIG_USE=$DATA_CONFIG2 train_run "$RUN2" "$(steps_of "$CONFIG2")" 250
+}
+
+round3() {
+  if [ ! -f "$ROUND2/.complete" ]; then
+    rm -rf "$ROUND2"
+    omnivoice-merge-lora --base_model "$ROUND1" --lora_adapter "$RUN2/checkpoint-$ROUND2_STEP" --output_dir "$ROUND2"
+    touch "$ROUND2/.complete"
+  fi
+  python -m balaur.round3 --round1 "$DATA" --dialogue "$WORK/dialogue" --out "$DATA3"
+  tokenize "$DATA3"
+  CONFIG_SRC=$CONFIG3 DATA_CONFIG_USE=$DATA_CONFIG3 train_run "$RUN3" "$(steps_of "$CONFIG3")" 100
+}
+
+judge3() { # $@ more judge arguments (the guidance test's)
+  python -m balaur.judge --runs "$RUN3" --voices /voices --work "$WORK" --base-model "$ROUND2" --out "$WORK/judge3" \
+    --guidance "$GUIDANCE3" "$@"
 }
 
 case "${1:-help}" in
@@ -151,7 +179,22 @@ case "${1:-help}" in
     name="${2:?name}"; step="${3:?checkpoint step}"
     omnivoice-merge-lora --base_model "$ROUND1" --lora_adapter "$(adapter2 "$step")" \
       --output_dir "$WORK/merged/$name" ;;
+  round3) round3 ;;
+  judge3) judge3 ;;
+  blend3)
+    a="${2:?first step or blend}"; b="${3:?second step or blend}"; pct="${4:-50}"
+    python -m balaur.blend --a "$(adapter_in "$RUN3" "$a")" --b "$(adapter_in "$RUN3" "$b")" \
+      --out "$RUN3/$(blend_name "$a" "$b" "$pct")" --weight "$(python -c "import sys;print(int(sys.argv[1])/100)" "$pct")"
+    judge3 ;;
+  guide3)
+    step="${2:?step or blend}"; guidances="${3:-1.25,1.5}"
+    if [[ "$step" =~ ^[0-9]+$ ]]; then step="step-$step"; fi
+    judge3 --variants "$step" --guidances "$guidances" ;;
+  merge3)
+    name="${2:?name}"; step="${3:?checkpoint step}"
+    omnivoice-merge-lora --base_model "$ROUND2" --lora_adapter "$(adapter_in "$RUN3" "$step")" \
+      --output_dir "$WORK/merged/$name" ;;
   *) echo "Got: '${*}'"
-     echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP | round2 | judge2 | blend2 STEP|BLEND STEP|BLEND [PCT] | guide2 STEP|BLEND [G,G] | merge2 NAME STEP|BLEND"
+     echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP | round2 | judge2 | blend2 STEP|BLEND STEP|BLEND [PCT] | guide2 STEP|BLEND [G,G] | merge2 NAME STEP|BLEND | round3 | judge3 | blend3 … | guide3 … | merge3 NAME STEP|BLEND"
      exit 2 ;;
 esac

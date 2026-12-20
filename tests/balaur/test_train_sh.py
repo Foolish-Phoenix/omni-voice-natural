@@ -116,7 +116,7 @@ def test_blend_stage_blends_then_judges():
 
 
 def test_merge2_takes_a_blend():
-    cmd = (f'source <(sed -n "/^adapter2()/,/^}}/p" "{SCRIPT}"); RUN2=/r; '
+    cmd = (f'source <(sed -n "/^adapter_in()/,/^}}/p;/^adapter2()/p" "{SCRIPT}"); RUN2=/r; '
            'adapter2 1500; adapter2 blend-1000-1500')
     out = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True).stdout.split()
     assert out == ["/r/checkpoint-1500", "/r/blend-1000-1500"]
@@ -149,3 +149,29 @@ def test_guidance_stage_is_wired():
     stage = text[text.index("  guide2)"):]
     stage = stage[:stage.index(";;")]
     assert '--variants' in stage and 'guidances="${3:-1.0,1.25}"' in stage and '--guidances "$guidances"' in stage and '--variants "$step"' in stage
+
+
+def test_round_three_starts_from_step_1500_and_judges_at_1_4():
+    import json
+
+    with open(SCRIPT) as fh:
+        text = fh.read()
+    for stage in ("round3) round3", "judge3) judge3", "blend3)", "guide3)", "merge3)"):
+        assert stage in text
+    body = text[text.index("round3() {"):]
+    body = body[:body.index("\n}")]
+    assert '"$RUN2/checkpoint-$ROUND2_STEP"' in body and "balaur.round3" in body and 'tokenize "$DATA3"' in body
+    assert "ROUND2_STEP=1500" in text and "GUIDANCE3=1.4" in text
+    judge = text[text.index("judge3() {"):]
+    judge = judge[:judge.index("\n}")]
+    assert '--guidance "$GUIDANCE3"' in judge and '--base-model "$ROUND2"' in judge
+    here = os.path.join(os.path.dirname(__file__), "..", "..", "balaur", "config")
+    c = json.load(open(os.path.join(here, "train_config_lyra3.json")))
+    assert c["init_from_checkpoint"] == "/work/merged/round2" and c["steps"] == 500 and c["batch_tokens"] == 1024
+
+
+def test_adapters_are_found_in_either_round():
+    cmd = (f'source <(sed -n "/^adapter_in()/,/^}}/p" "{SCRIPT}"); '
+           'adapter_in /r3 300; adapter_in /r3 blend-200-300')
+    out = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True).stdout.split()
+    assert out == ["/r3/checkpoint-300", "/r3/blend-200-300"]

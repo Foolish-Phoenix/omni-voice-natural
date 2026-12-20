@@ -63,3 +63,19 @@ If `passages-private.txt` is in your Downloads folder it is copied into `E:\Bala
 `python -m balaur.pick_readers --work <scratch>` measures ~10 recordings per reader (forced alignment with
 wav2vec2-base-960h) and writes `balaur/selection/`. `python -m balaur.pick_dialogue --progress <scratch>/pick/progress.jsonl`
 scans every train.clean batch's text for split and tagged quotes and writes `balaur/selection/dialogue.tsv`. Licence of the recordings: see `balaur/selection/ATTRIBUTION.md`.
+
+## Round 3: steady pitch (2026-12-21)
+
+Round 2's step 1500 read with the flow the user wanted, but jumped up to an octave on some lines ("I suppose I
+could take you home", passage 7: pitch rise 6.1 semitones, step 1000 2.8). Guidance 1.4 softened it (5.4).
+Round 2's book dialogue had such jumps in it: in a sample of 132 of its lines, 20 % rose more than 5 semitones,
+up to 12.8 (a child's "What?" squeaked an octave up). Round 3 trains on readers who voice a character a few
+semitones up and come back down.
+
+| Stage | What it does | Time |
+|---|---|---|
+| `-Stage round3` | merges round 2's step 1500 (`merged/round2`), measures each line's pitch rise once (`data3/pitch.tsv`, kept across runs): every round-2 book dialogue line and 3,000 round-1 narration lines; keeps dialogue up to 5 semitones and narration up to 4 (no Expresso), then 500 steps at learning rate 5e-5, a checkpoint every 100 | ~25 min measuring + ~30 min training |
+| `-Stage judge3` | reads and measures every checkpoint at guidance 1.4, step 1500 at 1.4 as the base; pitch rise now counts in the score | ~15 min |
+| `-Stage blend3`, `guide3`, `merge3` | as blend2, guide2 (default 1.25 and 1.5) and merge2, on round 3's checkpoints | minutes |
+
+If the selection changes, delete `data3\tokens` before running round3 again (tokens are kept once made).

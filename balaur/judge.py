@@ -49,7 +49,7 @@ class Result(NamedTuple):
     pause_spread: Optional[float] = None
     split_pause: Optional[float] = None
     burst_spread: Optional[float] = None
-    # largest rise of a phrase above the reader's usual pitch, over all passages (semitones, shown only)
+    # largest rise of a phrase above the reader's usual pitch, over all passages (semitones, scored: lower)
     pitch_rise: Optional[float] = None
 
 
@@ -60,14 +60,14 @@ class Reading(NamedTuple):
     seed: int = SEED
 
 
-def variants(name: str, adapter: str, guidances: list) -> list:
+def variants(name: str, adapter: str, guidances: list, usual: float = GUIDANCE) -> list:
     """The guidance test: one checkpoint read again at each guidance, and once more at the server's guidance with
     another draw (does the reading change with the draw, or with the model?)."""
     return ([Reading(f"{name}-g{g}", adapter, g) for g in guidances]
-            + [Reading(f"{name}-draw2", adapter, GUIDANCE, SEED + DRAW2)])
+            + [Reading(f"{name}-draw2", adapter, usual, SEED + DRAW2)])
 
 
-SCORED = ("share", "gap", "pause_spread", "burst_spread")
+SCORED = ("share", "gap", "pause_spread", "burst_spread", "pitch_rise")
 
 
 def _ratio(value: Optional[float], base: Optional[float]) -> float:
@@ -253,7 +253,7 @@ def _report(base: Result, results: list, top: list, path: str) -> None:
              "Lower pause spread = the same punctuation gets the same pause; lower k/t/p spread = final consonants "
              "released alike. Split pause = the pause around a speech tag inside a quote (shown, not scored). Pitch rise = "
              "how far the highest phrase climbs above Lyra's usual pitch, worst passage, in semitones (12 = an octave; "
-             "shown, not scored).", "",
+             "lower is steadier, scored).", "",
              "| reading | small-word share | phrase gap (s) | pause spread (s) | split pause (s) | k/t/p spread (dB) "
              "| pitch rise (st) | words/min | word errors | likeness | verdict |",
              "|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -297,6 +297,7 @@ def _read_and_measure() -> None:
     ap.add_argument("--out", default="", help="where readings and the report go (default WORK/judge)")
     ap.add_argument("--variants", default="", help="guidance test: a reading's name (step-1500, blend-…) read again")
     ap.add_argument("--guidances", default="1.0,1.25", help="the guidance test's guidances")
+    ap.add_argument("--guidance", type=float, default=GUIDANCE, help="guidance for every reading (round 3: 1.4)")
     args = ap.parse_args()
 
     here = os.path.dirname(__file__)
@@ -314,12 +315,13 @@ def _read_and_measure() -> None:
     whisper = WhisperModel(WHISPER, device="cuda", compute_type="float16")
     sim_model = _similarity_model()
 
-    readings = [Reading("base", "")] + [Reading(n, a) for n, a in _checkpoints(args.runs)]
+    readings = [Reading("base", "", args.guidance)] + [Reading(n, a, args.guidance) for n, a in _checkpoints(args.runs)]
     if args.variants:
         found = [r for r in readings if r.name == args.variants]
         if not found:
             raise SystemExit(f"No reading named {args.variants}: " + ", ".join(r.name for r in readings))
-        readings += variants(found[0].name, found[0].adapter, [float(g) for g in args.guidances.split(",")])
+        readings += variants(found[0].name, found[0].adapter, [float(g) for g in args.guidances.split(",")],
+                             args.guidance)
     reference = os.path.join(out, "lyra-clip.wav")
     for name, adapter, guidance, seed in readings:
         if name in done or (os.path.exists(reference) and not needs_reading(out, name, len(texts))):

@@ -185,3 +185,9 @@ def test_report_shows_pitch_rise(tmp_path):
     _report(base, [ckpt("step-1500", pitch_rise=9.5)], [], str(tmp_path / "r.md"))
     text = (tmp_path / "r.md").read_text()
     assert "pitch rise" in text and "9.5" in text
+
+
+def test_a_steadier_pitch_ranks_higher():
+    base = BASE._replace(pitch_rise=6.0)
+    ranked = rank(base, [ckpt("jumpy", pitch_rise=6.1), ckpt("steady", pitch_rise=3.0)])
+    assert [r.name for r in ranked] == ["steady", "jumpy"]

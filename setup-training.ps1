@@ -16,12 +16,16 @@
 #   ... -Stage guide2 -Checkpoint 1500       (guidance test: 1500 again at guidance 1.0 and 1.25, and another draw)
 #   ... -Stage guide2 -Blend blend-1000-1500-10   (the same for a blend)
 #   ... -Stage guide2 -Checkpoint 1500 -Guidance 1.35,1.4   (other guidances)
+# Round 3 (book dialogue with moderate pitch + calm narration; continues from round 2's step 1500, judged at 1.4):
+#   ... -Stage round3                        (measures each line's pitch once, ~30-45 min; then ~30 min training)
+#   ... -Stage judge3                        (judge3\report.md, step 1500 at guidance 1.4 as the base)
+#   ... -Stage blend3 / guide3 / merge3      (as blend2 / guide2 / merge2, on round 3's checkpoints)
 # Everything goes to E:\Balaur\lyra-training. OmniVoice (Lyra's reading) is stopped while this runs and started again after.
 
 # No positional parameters: a stray word (the 1500 of -Blend 1000 1500) must not become -Dir
 [CmdletBinding(PositionalBinding = $false)]
 param(
-  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2')][string]$Stage = 'trial',
+  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3')][string]$Stage = 'trial',
   [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
   [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
   [int]$Checkpoint = 0,
@@ -47,14 +51,15 @@ $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 if (-not $admin) { Stop-With 'Open PowerShell with "Run as administrator" and run this again.' }
 # each a step number or a blend's folder name (blend-1000-1500-10)
 [string[]]$pair = @((@($Blend) + $Rest) -join ',' -split '[, ]+' | Where-Object { $_ -match '^(\d+|blend-[0-9b-]+)$' })
-if ($Stage -eq 'blend2' -and $pair.Count -ne 2) { Stop-With 'Name two checkpoints, e.g. -Blend 1000,1500' }
+if ($Stage -in 'blend2', 'blend3' -and $pair.Count -ne 2) { Stop-With 'Name two checkpoints, e.g. -Blend 1000,1500' }
 # the same name train.sh's blend_name gives: a blend going in again is bX, the share added when not 50
 $short = @($pair | ForEach-Object { $_ -replace '^blend-', 'b' })
 $adapter = if ($pair.Count -ne 2) { "$Checkpoint" } elseif ($Share -eq 50) { "blend-$($short[0])-$($short[1])" } else { "blend-$($short[0])-$($short[1])-$Share" }
 
-if ($Stage -eq 'guide2' -and $Checkpoint -le 0 -and $pair.Count -ne 1) { Stop-With 'Name one reading, e.g. -Checkpoint 1500 or -Blend blend-1000-1500-10' }
+if ($Stage -in 'guide2', 'guide3' -and $Checkpoint -le 0 -and $pair.Count -ne 1) { Stop-With 'Name one reading, e.g. -Checkpoint 1500 or -Blend blend-1000-1500-10' }
 $guided = if ($pair.Count -eq 1) { $pair[0] } else { "$Checkpoint" }
-if ($Stage -in 'merge', 'merge2' -and $Checkpoint -le 0 -and $pair.Count -eq 0) { Stop-With 'Merge needs -Checkpoint <step>, e.g. -Checkpoint 2500 (from judge\report.md).' }
+if ($Stage -eq 'guide3' -and -not $PSBoundParameters.ContainsKey('Guidance')) { $Guidance = '1.25,1.5' }
+if ($Stage -in 'merge', 'merge2', 'merge3' -and $Checkpoint -le 0 -and $pair.Count -eq 0) { Stop-With 'Merge needs -Checkpoint <step>, e.g. -Checkpoint 2500 (from judge\report.md).' }
 
 Step 'Docker'
 $ErrorActionPreference = 'Continue'
@@ -97,7 +102,7 @@ $downloaded = Join-Path $env:USERPROFILE 'Downloads\passages-private.txt'
 if (-not (Test-Path $private) -and (Test-Path $downloaded)) { Copy-Item $downloaded $private; Write-Host 'Private passages copied.' }
 
 # A plain string array: a switch block unrolls arrays, and splatting a lone string passed nothing to train.sh
-[string[]]$runArgs = if ($Stage -eq 'merge') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -eq 'merge2') { $Stage, $Name, $adapter } elseif ($Stage -eq 'guide2') { $Stage, $guided, $Guidance } elseif ($Stage -eq 'blend2') { $Stage, $pair[0], $pair[1], "$Share" } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
+[string[]]$runArgs = if ($Stage -eq 'merge') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -in 'merge2', 'merge3') { $Stage, $Name, $adapter } elseif ($Stage -in 'guide2', 'guide3') { $Stage, $guided, $Guidance } elseif ($Stage -in 'blend2', 'blend3') { $Stage, $pair[0], $pair[1], "$Share" } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
 Step "Running: $($runArgs -join ' ')"
 $code = 1
 try {
@@ -119,5 +124,10 @@ switch ($Stage) {
   'judge2' { Write-Host "`nDone. Read $Dir\judge2\report.md and listen to the top picks in $Dir\judge2." -ForegroundColor Green }
   'blend2' { Write-Host "`nDone. Listen to $Dir\judge2\$adapter and read $Dir\judge2\report.md." -ForegroundColor Green }
   'guide2' { Write-Host "`nDone. Listen to the -g1.0, -g1.25 and -draw2 folders for $guided in $Dir\judge2 and read report.md." -ForegroundColor Green }
+  'round3' { Write-Host "`nRound 3 trained. Next: -Stage judge3." -ForegroundColor Green }
+  'judge3' { Write-Host "`nDone. Read $Dir\judge3\report.md and listen to the top picks in $Dir\judge3." -ForegroundColor Green }
+  'blend3' { Write-Host "`nDone. Listen to $Dir\judge3\$adapter and read $Dir\judge3\report.md." -ForegroundColor Green }
+  'guide3' { Write-Host "`nDone. Listen to the guidance folders for $guided in $Dir\judge3 and read report.md." -ForegroundColor Green }
+  'merge3' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo), guidance 1.4." -ForegroundColor Green }
   'merge2' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo)." -ForegroundColor Green }
 }
