@@ -144,3 +144,12 @@ def test_blends_are_judged_after_the_steps(tmp_path):
         (tmp_path / d).mkdir()
         (tmp_path / d / "adapter_config.json").write_text("{}")
     assert [n for n, _ in _checkpoints(str(tmp_path))] == ["step-500", "step-1000", "blend-1000-1500"]
+
+
+def test_weighted_blends_are_named_by_the_first_ones_share(tmp_path):
+    from balaur.judge import _checkpoints
+
+    for d in ("checkpoint-1500", "blend-1000-1500", "blend-1000-1500-25"):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "adapter_config.json").write_text("{}")
+    assert [n for n, _ in _checkpoints(str(tmp_path))] == ["step-1500", "blend-1000-1500", "blend-1000-1500-25"]

@@ -29,7 +29,7 @@ SIM_RATE = 16000
 SEED = 1234
 
 STEP = re.compile(r"checkpoint-(\d+)$")
-BLEND = re.compile(r"blend-(\d+)-(\d+)$")  # two checkpoints blended (balaur/blend.py), judged after the steps
+BLEND = re.compile(r"blend-(\d+)-(\d+)(?:-(\d+))?$")  # optional last number: the first one's share in %  # two checkpoints blended (balaur/blend.py), judged after the steps
 
 
 class Result(NamedTuple):
@@ -105,8 +105,11 @@ def needs_reading(out: str, name: str, count: int) -> bool:
 
 def _checkpoints(runs: str) -> list:
     found = [(int(STEP.search(p).group(1)), p) for p in glob.glob(os.path.join(runs, "checkpoint-*")) if STEP.search(p)]
-    blends = sorted((tuple(map(int, BLEND.search(p).groups())), p)
-                    for p in glob.glob(os.path.join(runs, "blend-*")) if BLEND.search(p))
+    def blend_key(path: str) -> tuple:
+        a, b, pct = BLEND.search(path).groups()
+        return int(a), int(b), -int(pct or 50)  # halfway first, then leaning toward the second
+
+    blends = sorted((blend_key(p), p) for p in glob.glob(os.path.join(runs, "blend-*")) if BLEND.search(p))
     named = [(f"step-{n}", p) for n, p in sorted(found)] + [(os.path.basename(p), p) for _, p in blends]
     return [(n, p) for n, p in named if os.path.exists(os.path.join(p, "adapter_config.json"))]
 

@@ -10,7 +10,8 @@
 #   ... -Stage judge2                        (judge2\report.md, round 1 as the base)
 #   ... -Stage merge2 -Checkpoint 1500 -Name lyra-dialogue
 #   ... -Stage blend2 -Blend 1000,1500       (halfway between two checkpoints, then judged next to them)
-#   ... -Stage merge2 -Blend 1000,1500 -Name lyra-dialogue   (merges that blend)
+#   ... -Stage blend2 -Blend 1000,1500 -Share 25   (a quarter step 1000, three quarters step 1500)
+#   ... -Stage merge2 -Blend 1000,1500 [-Share 25] -Name lyra-dialogue   (merges that blend)
 # Everything goes to E:\Balaur\lyra-training. OmniVoice (Lyra's reading) is stopped while this runs and started again after.
 
 # No positional parameters: a stray word (the 1500 of -Blend 1000 1500) must not become -Dir
@@ -23,6 +24,7 @@ param(
   # two round-2 steps, e.g. -Blend 1000,1500 (a string: "powershell -File" hands 1000,1500 over as one word)
   # (Windows PowerShell may also hand it over as 1000 1500: the second number then lands in $Rest)
   [ValidatePattern('^[\d, ]*$')][string]$Blend = '',
+  [ValidateRange(1, 99)][int]$Share = 50,           # the first checkpoint's share of a blend in %
   [ValidatePattern('^[a-z0-9-]{1,40}$')][string]$Name = 'lyra-relaxed',
   [string]$Branch = 'main',
   [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest = @()
@@ -40,7 +42,7 @@ $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdenti
 if (-not $admin) { Stop-With 'Open PowerShell with "Run as administrator" and run this again.' }
 [string[]]$pair = @((@($Blend) + $Rest) -join ',' -split '[, ]+' | Where-Object { $_ -match '^\d+$' })
 if ($Stage -eq 'blend2' -and $pair.Count -ne 2) { Stop-With 'Name two checkpoints, e.g. -Blend 1000,1500' }
-$adapter = if ($pair.Count -eq 2) { "blend-$($pair[0])-$($pair[1])" } else { "$Checkpoint" }
+$adapter = if ($pair.Count -ne 2) { "$Checkpoint" } elseif ($Share -eq 50) { "blend-$($pair[0])-$($pair[1])" } else { "blend-$($pair[0])-$($pair[1])-$Share" }
 
 if ($Stage -in 'merge', 'merge2' -and $Checkpoint -le 0 -and $pair.Count -eq 0) { Stop-With 'Merge needs -Checkpoint <step>, e.g. -Checkpoint 2500 (from judge\report.md).' }
 
@@ -85,7 +87,7 @@ $downloaded = Join-Path $env:USERPROFILE 'Downloads\passages-private.txt'
 if (-not (Test-Path $private) -and (Test-Path $downloaded)) { Copy-Item $downloaded $private; Write-Host 'Private passages copied.' }
 
 # A plain string array: a switch block unrolls arrays, and splatting a lone string passed nothing to train.sh
-[string[]]$runArgs = if ($Stage -eq 'merge') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -eq 'merge2') { $Stage, $Name, $adapter } elseif ($Stage -eq 'blend2') { $Stage, $pair[0], $pair[1] } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
+[string[]]$runArgs = if ($Stage -eq 'merge') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -eq 'merge2') { $Stage, $Name, $adapter } elseif ($Stage -eq 'blend2') { $Stage, $pair[0], $pair[1], "$Share" } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
 Step "Running: $($runArgs -join ' ')"
 $code = 1
 try {
