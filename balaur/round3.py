@@ -43,7 +43,7 @@ DIALOGUE_MAX = 5.0        # a character voiced a few semitones up, then back; th
 NARRATION_MAX = 4.0
 WORKERS = max(1, min(8, (os.cpu_count() or 2) - 1))  # lines measured side by side (pyin ~0.3 s per line per core)
 CACHE_FIELDS = ("id", "kind", "rise")
-PROGRESS_EVERY = 250
+PROGRESS_EVERY = 100
 
 
 def _lines(folder: str) -> dict:
@@ -75,9 +75,16 @@ def _one_thread() -> None:
     torch.set_num_threads(1)
 
 
+# Thread pools the maths libraries start per process; set before the workers start, so each one stays on one core
+# (on the PC: 7 workers x every core = 309 threads at 800 % CPU, crawling)
+ONE_CORE = ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMBA_NUM_THREADS")
+
+
 def _pooled(todo: list):
     import multiprocessing
     from concurrent.futures import ProcessPoolExecutor
+
+    os.environ.update({name: "1" for name in ONE_CORE})  # spawned workers inherit these
 
     with ProcessPoolExecutor(WORKERS, mp_context=multiprocessing.get_context("spawn"), initializer=_one_thread) as pool:
         yield from pool.map(_measure_item, todo, chunksize=4)
