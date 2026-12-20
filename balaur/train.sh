@@ -4,6 +4,9 @@
 # Everything is written under /work (E:\Balaur\lyra-training on the PC).
 set -euo pipefail
 cd /src
+# No optional kernels from the Hugging Face hub: the rotary one is refused as untrusted when the model
+# switches to evaluation (it crashed the first trial after step 50); the plain layers give the same result.
+export USE_HUB_KERNELS=NO
 export TRITON_LIBCUDA_PATH="$(python -m balaur.triton_libcuda)"
 
 WORK=/work

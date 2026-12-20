@@ -34,3 +34,11 @@ def test_latest_orders_by_step(tmp_path):
 
 def test_latest_empty(tmp_path):
     assert latest(str(tmp_path)) == ""
+
+
+def test_hub_kernels_are_off():
+    """transformers kernelizes on model.eval(); kernels-community/rotary is refused as untrusted."""
+    with open(SCRIPT) as fh:
+        text = fh.read()
+    assert "export USE_HUB_KERNELS=NO" in text
+    assert text.index("export USE_HUB_KERNELS=NO") < text.index('case "${1:-help}"')
