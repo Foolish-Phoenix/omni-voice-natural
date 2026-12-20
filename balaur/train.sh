@@ -1,7 +1,7 @@
 #!/bin/bash
 # Balaur - Lyra's relaxed-narration LoRA, run inside the training image (setup-training.ps1 starts it).
 #   bash balaur/train.sh fetch | tokenize | trial | train | judge | merge NAME STEP
-#   round 2 (continues from round 1's step 4000): round2 | judge2 | blend2 STEP|BLEND STEP|BLEND [PCT] | merge2 NAME STEP|BLEND
+#   round 2 (continues from round 1's step 4000): round2 | judge2 | blend2 STEP|BLEND STEP|BLEND [PCT] | guide2 STEP|BLEND | merge2 NAME STEP|BLEND
 # Everything is written under /work (E:\Balaur\lyra-training on the PC).
 set -euo pipefail
 cd /src
@@ -141,11 +141,17 @@ case "${1:-help}" in
     python -m balaur.blend --a "$(adapter2 "$a")" --b "$(adapter2 "$b")" --out "$RUN2/$(blend_name "$a" "$b" "$pct")" \
       --weight "$(python -c "import sys;print(int(sys.argv[1])/100)" "$pct")"
     judge2 ;;
+  guide2) # the guidance test: one reading (a step or a blend) again at guidance 1.0 and 1.25, and at the server's
+          # 1.5 with another draw; read and measured next to the others in judge2
+    step="${2:?step or blend}"
+    if [[ "$step" =~ ^[0-9]+$ ]]; then step="step-$step"; fi
+    python -m balaur.judge --runs "$RUN2" --voices /voices --work "$WORK" --base-model "$ROUND1" --out "$WORK/judge2" \
+      --variants "$step" --guidances 1.0,1.25 ;;
   merge2)
     name="${2:?name}"; step="${3:?checkpoint step}"
     omnivoice-merge-lora --base_model "$ROUND1" --lora_adapter "$(adapter2 "$step")" \
       --output_dir "$WORK/merged/$name" ;;
   *) echo "Got: '${*}'"
-     echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP | round2 | judge2 | blend2 STEP|BLEND STEP|BLEND [PCT] | merge2 NAME STEP|BLEND"
+     echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP | round2 | judge2 | blend2 STEP|BLEND STEP|BLEND [PCT] | guide2 STEP|BLEND | merge2 NAME STEP|BLEND"
      exit 2 ;;
 esac

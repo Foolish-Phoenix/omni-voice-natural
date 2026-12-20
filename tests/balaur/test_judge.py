@@ -165,3 +165,23 @@ def test_blends_of_blends_are_judged_in_the_order_they_were_made(tmp_path):
         (tmp_path / d / "adapter_config.json").write_text("{}")
         os.utime(tmp_path / d / "adapter_config.json", (1000 - n * 100, 1000 - n * 100))
     assert [n for n, _ in _checkpoints(str(tmp_path))] == ["blend-1000-1500-10", "blend-1250-b1000-1500-10-15"]
+
+
+def test_guidance_test_reads_one_checkpoint_three_more_ways():
+    from balaur.judge import GUIDANCE, SEED, variants
+
+    got = variants("step-1500", "/r/checkpoint-1500", [1.0, 1.25])
+    assert [(v.name, v.adapter, v.guidance) for v in got] == [
+        ("step-1500-g1.0", "/r/checkpoint-1500", 1.0),
+        ("step-1500-g1.25", "/r/checkpoint-1500", 1.25),
+        ("step-1500-draw2", "/r/checkpoint-1500", GUIDANCE)]
+    assert got[0].seed == SEED and got[2].seed != SEED
+
+
+def test_report_shows_pitch_rise(tmp_path):
+    from balaur.judge import _report
+
+    base = BASE._replace(pitch_rise=4.0)
+    _report(base, [ckpt("step-1500", pitch_rise=9.5)], [], str(tmp_path / "r.md"))
+    text = (tmp_path / "r.md").read_text()
+    assert "pitch rise" in text and "9.5" in text

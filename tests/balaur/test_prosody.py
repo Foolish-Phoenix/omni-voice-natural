@@ -98,3 +98,39 @@ def test_burst_spread_sees_a_missing_release():
     bursts = final_stop_bursts(wav, rate, words)
     assert [t for t, _ in bursts] == ["book", "took", "it"]
     assert bursts[0][1] > bursts[2][1] + 10
+
+
+def _frames(spans):
+    """10 ms pitch frames: (start, end, Hz) spans, NaN (unvoiced) elsewhere."""
+    import math
+
+    times = [i * 0.01 for i in range(int(spans[-1][1] * 100) + 10)]
+    hz = [next((f for s, e, f in spans if s <= t < e), math.nan) for t in times]
+    return times, hz
+
+
+def test_pitch_rise_finds_the_phrase_that_jumps():
+    from balaur.prosody import pitch_rise
+
+    # "Well now, ... slowly." at 200 Hz, then "I suppose I could take you home" an octave up, then back
+    words = [Word("well", 0.0, 0.3), Word("now,", 0.3, 0.6), Word("slowly.", 0.7, 1.2),
+             Word("I", 1.8, 1.9), Word("suppose", 1.9, 2.3), Word("home", 2.3, 2.6),
+             Word("with", 2.9, 3.1), Word("me", 3.1, 3.3), Word("come.", 3.3, 3.8)]
+    times, hz = _frames([(0.0, 1.2, 200.0), (1.8, 2.6, 400.0), (2.9, 3.8, 200.0)])
+    assert abs(pitch_rise(times, hz, words) - 12.0) < 0.01
+
+
+def test_pitch_rise_is_zero_for_a_steady_voice():
+    from balaur.prosody import pitch_rise
+
+    words = [Word("one", 0.0, 0.4), Word("two.", 0.4, 0.8), Word("three", 1.3, 1.7), Word("four.", 1.7, 2.1)]
+    times, hz = _frames([(0.0, 2.1, 210.0)])
+    assert pitch_rise(times, hz, words) == 0.0
+
+
+def test_pitch_rise_needs_voiced_frames():
+    from balaur.prosody import pitch_rise
+
+    import math
+    words = [Word("one", 0.0, 0.4), Word("two.", 0.4, 0.8)]
+    assert pitch_rise([0.0, 0.01], [math.nan, math.nan], words) is None

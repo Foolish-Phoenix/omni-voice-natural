@@ -4,6 +4,7 @@ Used both to pick relaxed LibriTTS-R readers and to judge trained checkpoints, s
 two always measure the same thing.
 """
 
+import math
 import re
 from statistics import median
 from typing import NamedTuple, Optional
@@ -161,3 +162,40 @@ def burst_spread(bursts: list) -> Optional[float]:
     from statistics import pstdev
 
     return pstdev([d for _, d in bursts]) if len(bursts) >= MIN_GAPS else None
+
+
+# Pitch rise: how far the highest phrase sits above the reader's usual pitch, in semitones. A phrase ends at a pause
+# of PHRASE_PAUSE_S or more, or at a full stop. Step 1500 of round 2 sang "I suppose I could take you home" about
+# an octave above Lyra's usual ~230 Hz before dropping on "with me"; that is the jump this measures.
+PHRASE_PAUSE_S = 0.15
+SEMITONES_PER_OCTAVE = 12.0
+REFERENCE_HZ = 100.0
+
+
+def _semitones(hz: float) -> float:
+    return SEMITONES_PER_OCTAVE * math.log2(hz / REFERENCE_HZ)
+
+
+def _phrases(words: list) -> list:
+    groups, current = [], []
+    for i, w in enumerate(words):
+        current.append(w)
+        last = i == len(words) - 1
+        if last or STOP_CLASS.search(w.text) or words[i + 1].start - w.end >= PHRASE_PAUSE_S:
+            groups.append(current)
+            current = []
+    return groups
+
+
+def pitch_rise(times: list, hz: list, words: list) -> Optional[float]:
+    """times/hz: pitch frames (NaN when unvoiced). None without voiced frames inside the words."""
+    voiced = [(t, _semitones(f)) for t, f in zip(times, hz) if not math.isnan(f) and f > 0]
+
+    def inside(group: list) -> list:
+        return [s for t, s in voiced if group[0].start <= t < group[-1].end]
+
+    usual = inside(words) if words else []
+    if not usual:
+        return None
+    levels = [median(v) for v in map(inside, _phrases(words)) if v]
+    return max(0.0, max(levels) - median(usual))

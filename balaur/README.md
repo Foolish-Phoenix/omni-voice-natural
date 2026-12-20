@@ -49,6 +49,7 @@ fresh LoRA on top of round 1 merged in (`/work/merged/round1`), 1,500 steps, a c
 | `-Stage blend2 -Blend 1000,1500` | one adapter exactly halfway between two checkpoints (`balaur/blend.py`: both changes kept, stacked to rank 32), read and measured next to them in `judge2` | ~5 min |
 | `-Stage blend2 -Blend 1000,1500 -Share 25` | the same, leaning toward the second (a quarter of 1000, three quarters of 1500): `blend-1000-1500-25` | ~5 min |
 | `-Stage blend2 -Blend 1250,blend-1000-1500-10 -Share 15` | a blend blended again with a checkpoint: `blend-1250-b1000-1500-10-15` | ~5 min |
+| `-Stage guide2 -Checkpoint 1500` (or `-Blend blend-…`) | guidance test: that reading again at guidance 1.0 and 1.25, and at 1.5 with another draw (`step-1500-g1.0`, `-g1.25`, `-draw2`); the report gains **pitch rise** (how far the highest phrase climbs above Lyra's usual pitch, semitones) | ~10 min |
 | `-Stage merge2 -Checkpoint N -Name lyra-dialogue` (or `-Blend 1000,1500 [-Share 25]`) | a standalone model from the round-2 checkpoint you picked | minutes |
 
 The judge also measures pause evenness (the spread of pauses after the same kind of punctuation – colons, semicolons,
