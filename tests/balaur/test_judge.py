@@ -97,3 +97,17 @@ def test_reading_runs_without_gradients(monkeypatch):
     monkeypatch.setattr(judge, "_read_and_measure", lambda: seen.append(torch.is_inference_mode_enabled()))
     judge.main()
     assert seen == [True]
+
+
+def test_whisper_gets_audio_not_a_path(tmp_path):
+    """faster-whisper's own file reader breaks on the image's PyAV (metadata_errors); it gets samples instead."""
+    import numpy as np
+    import soundfile as sf
+
+    from balaur.judge import _whisper_input
+
+    path = str(tmp_path / "a.wav")
+    sf.write(path, np.zeros(24000 * 2, dtype=np.float32), 24000)
+    audio = _whisper_input(path)
+    assert isinstance(audio, np.ndarray) and audio.dtype == np.float32 and audio.ndim == 1
+    assert abs(len(audio) - 32000) <= 1

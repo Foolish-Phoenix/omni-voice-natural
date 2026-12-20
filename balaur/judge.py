@@ -127,6 +127,13 @@ def _embedding(model, path: str):
         return model([load_eval_waveform(path, SIM_RATE, device=torch.device("cuda:0"), max_seconds=120)])
 
 
+def _whisper_input(path: str):
+    """16 kHz mono samples for Whisper: its own file reader breaks on the image's PyAV (metadata_errors)."""
+    from omnivoice.eval.utils import load_eval_waveform
+
+    return load_eval_waveform(path, SIM_RATE).cpu().numpy().astype("float32")
+
+
 def _measure(name: str, wavs: list, texts: list, reference_emb, whisper, sim_model) -> Result:
     import soundfile as sf
     import torch
@@ -143,7 +150,7 @@ def _measure(name: str, wavs: list, texts: list, reference_emb, whisper, sim_mod
                       pace_wpm(words))
             if None not in values:
                 shares.append(values[0]), gaps.append(values[1]), paces.append(values[2])
-        segments, _ = whisper.transcribe(path, language="en", beam_size=5)
+        segments, _ = whisper.transcribe(_whisper_input(path), language="en", beam_size=5)
         e, n = word_errors(text, " ".join(s.text for s in segments))
         edits, total = edits + e, total + n
         likeness.append(float(torch.nn.functional.cosine_similarity(reference_emb, _embedding(sim_model, path), dim=-1)))
