@@ -13,15 +13,19 @@
 #   ... -Stage merge2 -Blend 1000,1500 -Name lyra-dialogue   (merges that blend)
 # Everything goes to E:\Balaur\lyra-training. OmniVoice (Lyra's reading) is stopped while this runs and started again after.
 
+# No positional parameters: a stray word (the 1500 of -Blend 1000 1500) must not become -Dir
+[CmdletBinding(PositionalBinding = $false)]
 param(
   [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'merge2')][string]$Stage = 'trial',
   [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
   [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
   [int]$Checkpoint = 0,
   # two round-2 steps, e.g. -Blend 1000,1500 (a string: "powershell -File" hands 1000,1500 over as one word)
-  [ValidatePattern('^(\d+,\d+)?$')][string]$Blend = '',
+  # (Windows PowerShell may also hand it over as 1000 1500: the second number then lands in $Rest)
+  [ValidatePattern('^[\d, ]*$')][string]$Blend = '',
   [ValidatePattern('^[a-z0-9-]{1,40}$')][string]$Name = 'lyra-relaxed',
-  [string]$Branch = 'main'
+  [string]$Branch = 'main',
+  [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest = @()
 )
 $ErrorActionPreference = 'Stop'
 $Image = 'balaur-lyra-training'
@@ -34,7 +38,7 @@ function Stop-With([string]$Text) { Write-Host "`n$Text" -ForegroundColor Yellow
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
   [Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { Stop-With 'Open PowerShell with "Run as administrator" and run this again.' }
-[string[]]$pair = if ($Blend) { $Blend -split ',' } else { @() }
+[string[]]$pair = @((@($Blend) + $Rest) -join ',' -split '[, ]+' | Where-Object { $_ -match '^\d+$' })
 if ($Stage -eq 'blend2' -and $pair.Count -ne 2) { Stop-With 'Name two checkpoints, e.g. -Blend 1000,1500' }
 $adapter = if ($pair.Count -eq 2) { "blend-$($pair[0])-$($pair[1])" } else { "$Checkpoint" }
 
