@@ -6,6 +6,7 @@ word edges come from forced alignment against the known text instead.
 """
 
 import re
+import warnings
 from typing import Optional
 
 import numpy as np
@@ -106,7 +107,9 @@ def align(wav: np.ndarray, sample_rate: int, text: str) -> Optional[list]:
         emission = torch.log_softmax(logits.float(), dim=-1).cpu()
         letters = [[b["vocab"][ch] for ch in c.upper()] for _, c in pairs]
         targets = torch.tensor([[t for word in letters for t in word]], dtype=torch.int32)
-        labels, scores = F.forced_align(emission, targets, blank=b["blank"])
+        with warnings.catch_warnings():  # torchaudio 2.8 warns on every call that forced_align moves in 2.9
+            warnings.simplefilter("ignore", UserWarning)
+            labels, scores = F.forced_align(emission, targets, blank=b["blank"])
         spans = F.merge_tokens(labels[0], scores[0].exp(), blank=b["blank"])
         if len(spans) != targets.size(1):
             return None
