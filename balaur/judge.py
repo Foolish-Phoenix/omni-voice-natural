@@ -169,6 +169,14 @@ def _report(base: Result, results: list, top: list, path: str) -> None:
 
 
 def main() -> None:
+    import torch
+
+    # Nothing here trains: without this the decoded reference clip keeps gradients and .numpy() refuses it
+    with torch.inference_mode():
+        _read_and_measure()
+
+
+def _read_and_measure() -> None:
     import gc
 
     import soundfile as sf

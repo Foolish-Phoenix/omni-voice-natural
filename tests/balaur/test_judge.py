@@ -85,3 +85,15 @@ def test_finished_readings_are_not_read_again(tmp_path):
     assert needs_reading(str(tmp_path), "step-500", 2) is False
     assert needs_reading(str(tmp_path), "step-500", 3) is True
     assert needs_reading(str(tmp_path), "step-1000", 2) is True
+
+
+def test_reading_runs_without_gradients(monkeypatch):
+    """The reference clip was decoded with gradients on and .numpy() refused it (first judge run)."""
+    import torch
+
+    from balaur import judge
+
+    seen = []
+    monkeypatch.setattr(judge, "_read_and_measure", lambda: seen.append(torch.is_inference_mode_enabled()))
+    judge.main()
+    assert seen == [True]
