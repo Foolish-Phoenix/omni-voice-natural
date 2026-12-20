@@ -42,3 +42,27 @@ def test_hub_kernels_are_off():
         text = fh.read()
     assert "export USE_HUB_KERNELS=NO" in text
     assert text.index("export USE_HUB_KERNELS=NO") < text.index('case "${1:-help}"')
+
+
+def test_round_two_stages_are_wired():
+    with open(SCRIPT) as fh:
+        text = fh.read()
+    for stage in ("round2) round2", "judge2)", "merge2)"):
+        assert stage in text
+    assert '--base-model "$ROUND1"' in text and "--out \"$WORK/judge2\"" in text
+
+
+def test_round_two_config_starts_from_round_one():
+    import json
+
+    here = os.path.join(os.path.dirname(__file__), "..", "..", "balaur", "config")
+    c = json.load(open(os.path.join(here, "train_config_lyra2.json")))
+    d = json.load(open(os.path.join(here, "data_config_lyra2.json")))
+    assert c["init_from_checkpoint"] == "/work/merged/round1" and c["use_lora"] and c["steps"] == 1500
+    assert d["train"][0]["manifest_path"] == ["/work/data2/tokens/train/data.lst"]
+
+
+def test_usage_lists_round_two():
+    out = subprocess.run(["bash", "-c", f'sed -n "/^case/,/^esac/p" "{SCRIPT}" | grep -c "round2 | judge2 | merge2"'],
+                         capture_output=True, text=True).stdout.strip()
+    assert out == "1"

@@ -21,3 +21,6 @@ The Mole had been working very hard all the morning, spring-cleaning his little 
 
 # L. M. Montgomery, Anne of Green Gables (1908), chapter 2
 "Well, now, I'm not so sure about that," said Matthew slowly. "I suppose I could take you home with me if you want to come. It's a long way, and it will be dark before we get there, but we'll manage it somehow, I guess."
+
+# Louisa May Alcott, Little Women (1868), chapter 1
+"Christmas won't be Christmas without any presents," grumbled Jo, lying on the rug. "It's so dreadful to be poor!" sighed Meg, looking down at her old dress. "I don't think it's fair for some girls to have plenty of pretty things, and other girls nothing at all," added little Amy, with an injured sniff.

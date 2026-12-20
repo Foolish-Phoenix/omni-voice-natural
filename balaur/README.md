@@ -28,7 +28,34 @@ To undo everything: `docker rmi balaur-lyra-training` and delete `E:\Balaur\lyra
 Optional: save the book passages Claude sends you as `E:\Balaur\lyra-training\passages-private.txt` – the judge
 reads them too (they are never committed).
 
+## Round 2: dialogue and split quotes
+
+Round 1 (step 4000) made pauses smoother but left small words as heavy and final consonants uneven. Round 2 trains a
+fresh LoRA on top of round 1 merged in (`/work/merged/round1`), 1,500 steps, a checkpoint every 250, on:
+
+- round 1's relaxed LibriTTS-R readers (once);
+- LibriTTS-R book lines where a speech tag splits a quote (`"Well," said Matthew, "I suppose."`) or follows one,
+  from the same relaxed readers' pace range (`balaur/selection/dialogue.tsv`, `balaur/pick_dialogue.py`) – so Lyra
+  learns the short pause around a speech tag and how a character cut mid-sentence carries on;
+- Expresso's improvised conversations (four studio actors, natural styles only; Lyra's own speaker ex02 twice over):
+  the 36 GB archive is streamed once and only the kept speech is cut out at Expresso's own speech segments
+  (`balaur/expresso/VAD_segments.txt`), then Whisper medium.en writes what is said, fillers included, and unsure
+  stretches are dropped (`balaur/expresso.py`).
+
+| Stage | What it does | Time |
+|---|---|---|
+| `-Stage round2` | merges round 1, streams Expresso, transcribes it, fetches the dialogue lines, tokens, trains | first time ~6 h; run again to resume |
+| `-Stage judge2` | reads the passages with round 1 (the base) and each round-2 checkpoint; `judge2\report.md` | about an hour |
+| `-Stage merge2 -Checkpoint N -Name lyra-dialogue` | a standalone model from the round-2 checkpoint you picked | minutes |
+
+The judge also measures pause evenness (the spread of pauses after the same kind of punctuation – colons, semicolons,
+dashes and list commas count as commas), the pause around speech tags inside a quote (shown, not scored), and how
+evenly word-final k/t/p are released (dB spread of the 2.5–8 kHz burst at the word's end). Scoring adds each measure as
+a share of the base's. Extra disk: Expresso's kept speech ~8 GB in `expresso\`, `data2\` tokens, round 1 merged ~2.5 GB.
+If `passages-private.txt` is in your Downloads folder it is copied into `E:\Balaur\lyra-training` once.
+
 ## In the cloud
 
 `python -m balaur.pick_readers --work <scratch>` measures ~10 recordings per reader (forced alignment with
-wav2vec2-base-960h) and writes `balaur/selection/`. Licence of the recordings: see `balaur/selection/ATTRIBUTION.md`.
+wav2vec2-base-960h) and writes `balaur/selection/`. `python -m balaur.pick_dialogue --progress <scratch>/pick/progress.jsonl`
+scans every train.clean batch's text for split and tagged quotes and writes `balaur/selection/dialogue.tsv`. Licence of the recordings: see `balaur/selection/ATTRIBUTION.md`.

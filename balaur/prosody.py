@@ -77,3 +77,87 @@ def pace_wpm(words: list) -> Optional[float]:
 def sentence_ends(text: str) -> set:
     """Indexes of the words (split on whitespace) after which a sentence or clause ends."""
     return {i for i, w in enumerate(text.split()) if SENTENCE_END.search(w)}
+
+
+# Pause evenness: the same kind of punctuation should get about the same pause.
+# Colons, semicolons, dashes and list commas count as commas; . ! ? close a sentence.
+COMMA_CLASS = re.compile(r"[,;:\u2014\u2013-]['\"\u201d\u2019)\]]*$")
+STOP_CLASS = re.compile(r"[.!?]['\"\u201d\u2019)\]]*$")
+# A quote that breaks off to be continued after a speech tag: '"Well,"' / '"No!"' / '"But\u2014"'
+QUOTE_BREAK = re.compile(r"[,!?\u2014-][\"\u201d]$")
+QUOTE_OPEN = re.compile(r"^[\"\u201c]")
+MAX_TAG_WORDS = 8
+# Words that end in a k, t or p sound: "book", "it", "make", "stop", "back"
+FINAL_STOP = re.compile(r"(?:[ktp]|ck|[ktp]e)$")
+BURST_BAND = (2500.0, 8000.0)
+BURST_WINDOW_S = 0.06
+FRAME_S = 0.01
+DB_FLOOR = 1e-10
+# A release this far under the word's level counts as none at all: how silent a swallowed stop is says nothing
+NO_RELEASE_DB = -30.0
+
+
+def _pause_after(words: list, i: int) -> float:
+    return max(0.0, words[i + 1].start - words[i].end)
+
+
+def pause_spread(words: list) -> Optional[float]:
+    """Mean spread (standard deviation, seconds) of pauses after commas and after sentence ends."""
+    from statistics import pstdev
+
+    spreads = []
+    for kind in (COMMA_CLASS, STOP_CLASS):
+        pauses = [_pause_after(words, i) for i in range(len(words) - 1) if kind.search(words[i].text)]
+        if len(pauses) >= MIN_GAPS:
+            spreads.append(pstdev(pauses))
+    return sum(spreads) / len(spreads) if spreads else None
+
+
+def split_pause(words: list) -> Optional[float]:
+    """Average pause around speech tags that split a quote ('"Well," said Matthew, "I suppose."')."""
+    pauses = []
+    for i in range(len(words) - 1):
+        if not QUOTE_BREAK.search(words[i].text) or QUOTE_OPEN.search(words[i + 1].text):
+            continue
+        reopen = next((j for j in range(i + 1, min(len(words), i + 2 + MAX_TAG_WORDS))
+                       if QUOTE_OPEN.search(words[j].text)), None)
+        if reopen is not None:
+            pauses += [_pause_after(words, i), _pause_after(words, reopen - 1)]
+    return sum(pauses) / len(pauses) if pauses else None
+
+
+def _db(x) -> float:
+    import numpy as np
+
+    return float(10 * np.log10(np.mean(np.square(x)) + DB_FLOOR))
+
+
+def final_stop_bursts(wav, rate: int, words: list) -> list:
+    """(word, dB) for each word ending in k/t/p: the loudest high-band frame around its end, relative
+    to the word's median level. A crisp release is well above a swallowed one."""
+    import numpy as np
+
+    frame = int(FRAME_S * rate)
+    out = []
+    for w in words:
+        if not FINAL_STOP.search(plain(w.text)):
+            continue
+        a, b = int(w.start * rate), int(w.end * rate)
+        lo, hi = max(0, int((w.end - BURST_WINDOW_S) * rate)), min(len(wav), int((w.end + BURST_WINDOW_S) * rate))
+        if b - a < frame * MIN_GAPS or hi - lo < frame:
+            continue
+        spec = np.fft.rfft(wav[lo:hi])
+        freqs = np.fft.rfftfreq(hi - lo, 1 / rate)
+        spec[(freqs < BURST_BAND[0]) | (freqs > BURST_BAND[1])] = 0
+        band = np.fft.irfft(spec, hi - lo)
+        peak = max(_db(band[k:k + frame]) for k in range(0, len(band) - frame + 1, frame))
+        level = median(_db(wav[k:k + frame]) for k in range(a, b - frame + 1, frame))
+        out.append((w.text, max(peak - level, NO_RELEASE_DB)))
+    return out
+
+
+def burst_spread(bursts: list) -> Optional[float]:
+    """How unevenly final consonants are released (dB standard deviation; lower = steadier)."""
+    from statistics import pstdev
+
+    return pstdev([d for _, d in bursts]) if len(bursts) >= MIN_GAPS else None

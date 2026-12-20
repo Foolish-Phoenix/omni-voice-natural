@@ -1,6 +1,7 @@
 #!/bin/bash
 # Balaur - Lyra's relaxed-narration LoRA, run inside the training image (setup-training.ps1 starts it).
 #   bash balaur/train.sh fetch | tokenize | trial | train | judge | merge NAME STEP
+#   round 2 (continues from round 1's step 4000): round2 | judge2 | merge2 NAME STEP
 # Everything is written under /work (E:\Balaur\lyra-training on the PC).
 set -euo pipefail
 cd /src
@@ -17,18 +18,26 @@ DATA_CONFIG=balaur/config/data_config_lyra.json
 RUN=$WORK/exp/lyra
 TRIAL=$WORK/exp/trial
 TOKENIZER=bosonai/higgs-audio-v2-tokenizer
+# Round 2: Expresso dialogues + book lines with split quotes, on top of round 1 merged in
+ROUND1_STEP=4000
+ROUND1=$WORK/merged/round1
+DATA2=$WORK/data2
+CONFIG2=balaur/config/train_config_lyra2.json
+DATA_CONFIG2=balaur/config/data_config_lyra2.json
+RUN2=$WORK/exp/lyra2
 
 fetch() {
   python -m balaur.fetch_selection --selection balaur/selection/utterances.tsv --out "$DATA"
 }
 
-tokenize() {
+tokenize() { # $1 data folder (default round 1's)
+  local data="${1:-$DATA}"
   for split in train dev; do
-    if [ -f "$TOKENS/$split/data.lst" ]; then echo "Tokens for $split already made"; continue; fi
+    if [ -f "$data/tokens/$split/data.lst" ]; then echo "Tokens for $split already made"; continue; fi
     python -m omnivoice.scripts.extract_audio_tokens \
-      --input_jsonl "$DATA/$split.jsonl" \
-      --tar_output_pattern "$TOKENS/$split/audios/shard-%06d.tar" \
-      --jsonl_output_pattern "$TOKENS/$split/txts/shard-%06d.jsonl" \
+      --input_jsonl "$data/$split.jsonl" \
+      --tar_output_pattern "$data/tokens/$split/audios/shard-%06d.tar" \
+      --jsonl_output_pattern "$data/tokens/$split/txts/shard-%06d.jsonl" \
       --tokenizer_path "$TOKENIZER" \
       --nj_per_gpu 1 \
       --shuffle True
@@ -49,7 +58,7 @@ latest() {
 
 # A copy of the config: $1 output file, $2 steps, $3 save/eval steps, $4 checkpoint to resume from (may be empty)
 config_copy() {
-  python - "$CONFIG" "$1" "$2" "$3" "${4:-}" <<'PY'
+  python - "${CONFIG_SRC:-$CONFIG}" "$1" "$2" "$3" "${4:-}" <<'PY'
 import json, sys
 src, dst, steps, every, resume = sys.argv[1:6]
 c = json.load(open(src))
@@ -58,11 +67,27 @@ json.dump(c, open(dst, "w"), indent=4)
 PY
 }
 
-train_run() { # $1 output folder, $2 steps, $3 save every
+train_run() { # $1 output folder, $2 steps, $3 save every (CONFIG_SRC / DATA_CONFIG_USE pick round 2's)
   mkdir -p "$1"
   config_copy "$1/run_config.json" "$2" "$3" "$(latest "$1")"
   accelerate launch --num_processes 1 -m omnivoice.cli.train \
-    --train_config "$1/run_config.json" --data_config "$DATA_CONFIG" --output_dir "$1"
+    --train_config "$1/run_config.json" --data_config "${DATA_CONFIG_USE:-$DATA_CONFIG}" --output_dir "$1"
+}
+
+steps_of() { python -c "import json,sys;print(json.load(open(sys.argv[1]))['steps'])" "$1"; }
+
+round2() {
+  if [ ! -f "$ROUND1/.complete" ]; then
+    rm -rf "$ROUND1"
+    omnivoice-merge-lora --base_model k2-fsa/OmniVoice --lora_adapter "$RUN/checkpoint-$ROUND1_STEP" \
+      --output_dir "$ROUND1"
+    touch "$ROUND1/.complete"
+  fi
+  python -m balaur.expresso --work "$WORK/expresso"
+  python -m balaur.round2 --dialogue-rows balaur/selection/dialogue.tsv --round1 "$DATA" \
+    --dialogue "$WORK/dialogue" --expresso "$WORK/expresso" --out "$DATA2"
+  tokenize "$DATA2"
+  CONFIG_SRC=$CONFIG2 DATA_CONFIG_USE=$DATA_CONFIG2 train_run "$RUN2" "$(steps_of "$CONFIG2")" 250
 }
 
 case "${1:-help}" in
@@ -75,5 +100,14 @@ case "${1:-help}" in
     name="${2:?name}"; step="${3:?checkpoint step}"
     omnivoice-merge-lora --base_model k2-fsa/OmniVoice --lora_adapter "$RUN/checkpoint-$step" \
       --output_dir "$WORK/merged/$name" ;;
-  *) echo "Got: '${*}'"; echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP"; exit 2 ;;
+  round2) round2 ;;
+  judge2) python -m balaur.judge --runs "$RUN2" --voices /voices --work "$WORK" --base-model "$ROUND1" \
+            --out "$WORK/judge2" ;;
+  merge2)
+    name="${2:?name}"; step="${3:?checkpoint step}"
+    omnivoice-merge-lora --base_model "$ROUND1" --lora_adapter "$RUN2/checkpoint-$step" \
+      --output_dir "$WORK/merged/$name" ;;
+  *) echo "Got: '${*}'"
+     echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP | round2 | judge2 | merge2 NAME STEP"
+     exit 2 ;;
 esac

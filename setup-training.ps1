@@ -4,10 +4,15 @@
 #   ... -Stage full                          (hours; safe to stop and run again - it resumes)
 #   ... -Stage judge                         (renders test passages per checkpoint, writes judge\report.md)
 #   ... -Stage merge -Checkpoint 2500 -Name lyra-relaxed
+# Round 2 (dialogue, split quotes, Expresso conversations; continues from round 1's step 4000):
+#   ... -Stage round2                        (downloads Expresso once, ~36 GB streamed, nothing of it kept but
+#                                             the speech; then about 3.5 h of training; safe to run again)
+#   ... -Stage judge2                        (judge2\report.md, round 1 as the base)
+#   ... -Stage merge2 -Checkpoint 1500 -Name lyra-dialogue
 # Everything goes to E:\Balaur\lyra-training. OmniVoice (Lyra's reading) is stopped while this runs and started again after.
 
 param(
-  [ValidateSet('trial', 'full', 'judge', 'merge')][string]$Stage = 'trial',
+  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'merge2')][string]$Stage = 'trial',
   [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
   [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
   [int]$Checkpoint = 0,
@@ -25,7 +30,7 @@ function Stop-With([string]$Text) { Write-Host "`n$Text" -ForegroundColor Yellow
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
   [Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { Stop-With 'Open PowerShell with "Run as administrator" and run this again.' }
-if ($Stage -eq 'merge' -and $Checkpoint -le 0) { Stop-With 'Merge needs -Checkpoint <step>, e.g. -Checkpoint 2500 (from judge\report.md).' }
+if ($Stage -in 'merge', 'merge2' -and $Checkpoint -le 0) { Stop-With 'Merge needs -Checkpoint <step>, e.g. -Checkpoint 2500 (from judge\report.md).' }
 
 Step 'Docker'
 $ErrorActionPreference = 'Continue'
@@ -62,8 +67,13 @@ if ($free -lt $NeedMiB) {
 }
 Write-Host "$free MiB free"
 
+# The private test passages (the user's own book) are never in the repo: take them from Downloads once
+$private = Join-Path $Dir 'passages-private.txt'
+$downloaded = Join-Path $env:USERPROFILE 'Downloads\passages-private.txt'
+if (-not (Test-Path $private) -and (Test-Path $downloaded)) { Copy-Item $downloaded $private; Write-Host 'Private passages copied.' }
+
 # A plain string array: a switch block unrolls arrays, and splatting a lone string passed nothing to train.sh
-[string[]]$runArgs = if ($Stage -eq 'merge') { 'merge', $Name, "$Checkpoint" } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
+[string[]]$runArgs = if ($Stage -in 'merge', 'merge2') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
 Step "Running: $($runArgs -join ' ')"
 $code = 1
 try {
@@ -81,4 +91,7 @@ switch ($Stage) {
   'full'  { Write-Host "`nTraining done. Next: -Stage judge." -ForegroundColor Green }
   'judge' { Write-Host "`nDone. Read $Dir\judge\report.md and listen to the top picks in $Dir\judge." -ForegroundColor Green }
   'merge' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo)." -ForegroundColor Green }
+  'round2' { Write-Host "`nRound 2 trained. Next: -Stage judge2." -ForegroundColor Green }
+  'judge2' { Write-Host "`nDone. Read $Dir\judge2\report.md and listen to the top picks in $Dir\judge2." -ForegroundColor Green }
+  'merge2' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo)." -ForegroundColor Green }
 }

@@ -90,6 +90,57 @@ def fetch(utterances_tsv: str, out_dir: str, dev_share: float = 0.02, read_shard
     return train_path, dev_path
 
 
+def _hub_open(name: str):
+    from huggingface_hub import HfFileSystem
+
+    return HfFileSystem().open(f"datasets/{DATASET}/{name}", "rb")
+
+
+def fetch_rows(rows_tsv: str, out_dir: str, open_file: Optional[Callable] = None) -> list:
+    """Fetch the lines a selection with a row_group column lists, reading only those row groups (not whole shards).
+    Returns the ids on disk."""
+    import pyarrow.parquet as pq
+
+    wav_dir = os.path.join(out_dir, "wav")
+    os.makedirs(wav_dir, exist_ok=True)
+    wanted = {}
+    with open(rows_tsv, newline="") as fh:
+        for row in csv.DictReader(fh, delimiter="\t"):
+            wanted.setdefault(row["parquet_file"], {}).setdefault(int(row["row_group"]), set()).add(row["id"])
+    opener = open_file or _hub_open
+    for shard, groups in sorted(wanted.items()):
+        missing = {g: {u for u in ids if not _done(wav_dir, u)} for g, ids in groups.items()}
+        missing = {g: ids for g, ids in missing.items() if ids}
+        if not missing:
+            continue
+        with opener(shard) as fh:
+            f = pq.ParquetFile(fh)
+            for g, ids in sorted(missing.items()):
+                for row in f.read_row_group(g, columns=["id", "audio", "text_normalized"]).to_pylist():
+                    if row["id"] in ids:
+                        _write(wav_dir, row["id"], row["audio"]["bytes"], row["text_normalized"])
+        print(f"{shard}: {sum(map(len, missing.values()))} lines", flush=True)
+    return sorted(u for groups in wanted.values() for ids in groups.values() for u in ids if _done(wav_dir, u))
+
+
+def write_manifests(items: list, out_dir: str, dev_share: float = 0.02) -> tuple:
+    """items: (id, wav path, times in train). Text comes from the .txt beside each wav. Every 1/dev_share-th id
+    (sorted) goes to dev once; the rest to train, repeated as asked."""
+    os.makedirs(out_dir, exist_ok=True)
+    every = max(1, round(1 / dev_share))
+    train_path, dev_path = os.path.join(out_dir, "train.jsonl"), os.path.join(out_dir, "dev.jsonl")
+    with open(train_path, "w") as train, open(dev_path, "w") as dev:
+        for i, (uid, wav, times) in enumerate(sorted(items)):
+            with open(wav[:-len(".wav")] + ".txt") as fh:
+                text = fh.read()
+            # a repeat gets its own id: the token extractor keys its shards by id
+            copies = 1 if i % every == 0 else times
+            lines = "".join(json.dumps({"id": uid if k == 0 else f"{uid}-r{k}", "audio_path": wav, "text": text,
+                                        "language_id": LANGUAGE}) + "\n" for k in range(copies))
+            (dev if i % every == 0 else train).write(lines)
+    return train_path, dev_path
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--selection", default="balaur/selection/utterances.tsv")

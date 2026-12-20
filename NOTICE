@@ -7,5 +7,10 @@ Changes from upstream (commit e3c7218):
 - balaur/: relaxed-narration reader picking (word timing, forced alignment, LibriTTS-R selection), fetching the
   chosen utterances, an 8 GB LoRA training config and image, a checkpoint judge, and the Triton libcuda fix.
 - balaur/selection/: the chosen LibriTTS-R utterance ids and reader measures (no audio), with attribution.
+- balaur/ round 2: book dialogue lines with split quotes (LibriTTS-R), Expresso conversations (pieces cut and
+  transcribed on the training machine), pause-evenness, split-pause and final-consonant measures in the judge.
+- balaur/expresso/VAD_segments.txt: Expresso's speech segments, from facebookresearch/textlesslib (MIT License,
+  Copyright (c) Meta Platforms, Inc. and affiliates). The Expresso recordings themselves are CC BY-NC 4.0 and are
+  never committed: they are downloaded on the training machine.
 - setup-training.ps1: builds and runs the training image on a Windows PC (Docker Desktop, NVIDIA card).
 - tests/balaur/: tests for the above.

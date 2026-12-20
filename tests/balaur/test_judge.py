@@ -68,7 +68,7 @@ def test_shipped_passages_load():
     from balaur.judge import passages
 
     shipped = passages([os.path.join(os.path.dirname(__file__), "..", "..", "balaur", "passages.txt")])
-    assert len(shipped) == 7
+    assert len(shipped) == 8
 
 
 def test_zero_base_gap_does_not_crash():
@@ -111,3 +111,27 @@ def test_whisper_gets_audio_not_a_path(tmp_path):
     audio = _whisper_input(path)
     assert isinstance(audio, np.ndarray) and audio.dtype == np.float32 and audio.ndim == 1
     assert abs(len(audio) - 32000) <= 1
+
+
+def test_even_pauses_and_steady_consonants_rank_higher():
+    base = BASE._replace(pause_spread=0.20, burst_spread=6.0)
+    ranked = rank(base, [ckpt("uneven", pause_spread=0.20, burst_spread=6.0),
+                         ckpt("even", pause_spread=0.08, burst_spread=3.0)])
+    assert [r.name for r in ranked] == ["even", "uneven"]
+
+
+def test_round_one_results_still_load():
+    old = {"name": "step-500", "share": 0.7, "gap": 0.03, "wpm": 182.0, "wer": 0.0, "similarity": 0.83}
+    r = Result(**old)
+    assert r.pause_spread is None and r.split_pause is None and r.burst_spread is None
+    assert rank(BASE, [ckpt("new"), r._replace(wpm=160.0)])  # a missing measure does not crash the ranking
+
+
+def test_report_shows_the_new_measures(tmp_path):
+    from balaur.judge import _report
+
+    base = BASE._replace(pause_spread=0.2, split_pause=0.31, burst_spread=6.0)
+    top = [ckpt("step-500", pause_spread=0.1, split_pause=0.25, burst_spread=4.0)]
+    _report(base, top, top, str(tmp_path / "report.md"))
+    text = (tmp_path / "report.md").read_text()
+    assert "pause spread" in text and "0.310" in text and "4.0" in text

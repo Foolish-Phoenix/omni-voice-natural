@@ -48,3 +48,53 @@ def test_phrase_gap_counts_occasional_pauses():
     # most words touch, one pause of 0.3 s inside the sentence: a median would say 0
     words = [Word("one", 0.0, 0.3), Word("two", 0.3, 0.6), Word("three", 0.6, 0.9), Word("four", 1.2, 1.5)]
     assert abs(phrase_gap(words, set()) - 0.1) < 1e-9
+
+
+def _w(spec):
+    return [Word(t, s, e) for t, s, e in spec]
+
+
+def test_pause_spread_counts_colons_and_list_commas_as_commas():
+    from balaur.prosody import pause_spread
+
+    even = _w([("dead:", 0.0, 0.3), ("to", 0.5, 0.6), ("clerk,", 0.7, 1.0), ("the", 1.2, 1.3), ("end.", 1.4, 1.7),
+               ("Then", 2.2, 2.4), ("it.", 2.5, 2.8), ("Now", 3.3, 3.5)])
+    uneven = _w([("dead:", 0.0, 0.3), ("to", 0.7, 0.8), ("clerk,", 0.9, 1.2), ("the", 1.22, 1.3), ("end.", 1.4, 1.7),
+                 ("Then", 2.2, 2.4), ("it.", 2.5, 2.8), ("Now", 3.55, 3.7)])
+    assert pause_spread(even) < 0.01
+    assert pause_spread(uneven) > 0.1
+
+
+def test_pause_spread_needs_two_pauses_of_a_kind():
+    from balaur.prosody import pause_spread
+
+    assert pause_spread(_w([("one,", 0.0, 0.3), ("two.", 0.5, 0.8), ("Three", 1.2, 1.5)])) is None
+
+
+def test_split_pause_is_the_pause_around_the_speech_tag():
+    from balaur.prosody import split_pause
+
+    words = _w([('"Well,"', 0.0, 0.4), ("said", 0.6, 0.8), ("Matthew,", 0.8, 1.2), ('"I', 1.5, 1.6),
+                ("suppose.\"", 1.6, 2.1)])
+    assert abs(split_pause(words) - 0.25) < 1e-9
+    assert split_pause(_w([("plain", 0.0, 0.3), ("words.", 0.4, 0.8)])) is None
+
+
+def test_burst_spread_sees_a_missing_release():
+    import numpy as np
+
+    from balaur.prosody import final_stop_bursts
+
+    rate = 24000
+    rng = np.random.default_rng(0)
+    wav = np.zeros(rate * 3, dtype=np.float32)
+    words = _w([("book", 0.2, 0.6), ("took", 1.2, 1.6), ("it", 2.2, 2.6)])
+    for w in words:
+        a, b = int(w.start * rate), int(w.end * rate)
+        wav[a:b] = 0.3 * np.sin(np.arange(b - a) * 2 * np.pi * 200 / rate)
+    for w in words[:2]:  # crisp releases on the first two, none on "it"
+        b = int(w.end * rate)
+        wav[b - 240:b + 240] += 0.3 * rng.standard_normal(480).astype(np.float32)
+    bursts = final_stop_bursts(wav, rate, words)
+    assert [t for t, _ in bursts] == ["book", "took", "it"]
+    assert bursts[0][1] > bursts[2][1] + 10

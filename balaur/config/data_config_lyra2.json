@@ -1,0 +1,16 @@
+{
+    "train": [
+        {
+            "manifest_path": [
+                "/work/data2/tokens/train/data.lst"
+            ]
+        }
+    ],
+    "dev": [
+        {
+            "manifest_path": [
+                "/work/data2/tokens/dev/data.lst"
+            ]
+        }
+    ]
+}

@@ -89,3 +89,18 @@ retraining (LoRA) on narration that already sounds that way.
 - Exact thresholds for picking readers, the token budget and step count (from the trial run), the aligner, the
   number of test passages.
 - Training time is unknown until the trial run; a first full run is expected to take hours, not days.
+
+## Round 2 (2026-12-20)
+
+Round 1's result (4,000 steps, eval loss 4.28 → 4.10): the user preferred step 4000 to the base by ear – pauses less
+exaggerated – but small words were no lighter (share 0.750 vs base 0.720), some pauses still odd (colon pauses
+0.38–0.40 s, a list comma 0.28 s, the others none), and final consonants uneven ("book" clear once, swallowed the
+next time). The user asked for dialogue, expressive speech and plosives, and for book narration where characters
+converse: a quote cut by a speech tag and picked up again mid-sentence, with the right pauses at the splits.
+
+Decided: a fresh LoRA on top of round 1 merged in, 1,500 steps, on round 1's data plus LibriTTS-R lines with split or
+tagged quotes (same relaxed readers' pace range, lighter half, ≤ 15 min each) and Expresso's improvised conversations
+(natural styles; the narrator's own speaker ex02 twice over; transcribed with Whisper, fillers kept). Expression on
+cue (instruct tags) is left out. The judge adds pause evenness, the split-quote pause (shown only) and the k/t/p
+release spread, scored as shares of the base (round 1). Code: `balaur/pick_dialogue.py`, `balaur/expresso.py`,
+`balaur/round2.py`, stages `round2 | judge2 | merge2`.

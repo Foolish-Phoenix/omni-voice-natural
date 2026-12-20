@@ -88,3 +88,58 @@ def test_dev_split_stable(selection):
     first = _ids(dev1)
     _, dev2 = fetch(str(tsv), str(out), dev_share=0.5, read_shard=read_shard)
     assert _ids(dev2) == first == ["u1", "u4"]
+
+
+def _shard_with_groups(path, groups):
+    """A parquet file with one row group per list of ids."""
+    writer = None
+    for ids in groups:
+        table = pa.table({
+            "id": ids,
+            "audio": [{"bytes": _flac(0.5), "path": f"{i}.wav"} for i in ids],
+            "text_normalized": [f'"Hi," said {i}, "there."' for i in ids],
+        })
+        writer = writer or pq.ParquetWriter(path, table.schema)
+        writer.write_table(table)
+    writer.close()
+
+
+def test_fetch_rows_reads_only_the_listed_row_groups(tmp_path):
+    from balaur.fetch_selection import fetch_rows
+
+    shard = tmp_path / "x.parquet"
+    _shard_with_groups(shard, [["d1", "d2"], ["d3"], ["d4"]])
+    tsv = tmp_path / "dialogue.tsv"
+    tsv.write_text("id\tspeaker_id\tkind\tseconds\tparquet_file\trow_group\n"
+                   "d1\t1\tsplit\t0.5\tdata/s/x.parquet\t0\nd4\t1\ttagged\t0.5\tdata/s/x.parquet\t2\n")
+    opened = []
+
+    def open_file(name):
+        opened.append(name)
+        return open(shard, "rb")
+
+    ids = fetch_rows(str(tsv), str(tmp_path / "out"), open_file=open_file)
+    assert sorted(ids) == ["d1", "d4"]
+    assert opened == ["data/s/x.parquet"]
+    assert (tmp_path / "out" / "wav" / "d4.txt").read_text() == '"Hi," said d4, "there."'
+    assert not (tmp_path / "out" / "wav" / "d3.wav").exists()
+    opened.clear()
+    assert sorted(fetch_rows(str(tsv), str(tmp_path / "out"), open_file=open_file)) == ["d1", "d4"]
+    assert opened == []
+
+
+def test_write_manifests_mixes_sources_and_repeats(tmp_path):
+    from balaur.fetch_selection import write_manifests
+
+    items = []
+    for i in range(6):
+        wav = tmp_path / f"u{i}.wav"
+        sf.write(wav, np.zeros(100, dtype=np.float32), RATE)
+        (tmp_path / f"u{i}.txt").write_text(f"t{i}")
+        items.append((f"u{i}", str(wav), 2 if i == 1 else 1))
+    train, dev = write_manifests(items, str(tmp_path / "m"), dev_share=0.5)
+    train_ids = [json.loads(l)["id"] for l in open(train)]
+    dev_ids = [json.loads(l)["id"] for l in open(dev)]
+    assert dev_ids == ["u0", "u2", "u4"]
+    assert train_ids == ["u1", "u1-r1", "u3", "u5"]
+    assert json.loads(open(dev).readline())["text"].startswith("t")

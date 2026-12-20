@@ -13,7 +13,7 @@ import json
 import os
 import re
 from statistics import mean, median
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 BASE_MODEL = "k2-fsa/OmniVoice"
 VOICE = "lyra-ov"
@@ -38,12 +38,26 @@ class Result(NamedTuple):
     wpm: float
     wer: float
     similarity: float
+    # round 2 (missing in round 1's results.jsonl): spread of pauses at the same punctuation (s),
+    # pause around speech tags that split a quote (s, shown only), spread of k/t/p releases (dB)
+    pause_spread: Optional[float] = None
+    split_pause: Optional[float] = None
+    burst_spread: Optional[float] = None
+
+
+SCORED = ("share", "gap", "pause_spread", "burst_spread")
+
+
+def _ratio(value: Optional[float], base: Optional[float]) -> float:
+    if value is None or base is None:
+        return 1.0
+    return value / base if base > 0 else value
 
 
 def _score(r: Result, base: Result) -> float:
-    """Small-word share plus phrase gap, the gap scaled to the base so both weigh the same (seconds when the base
-    has no gaps at all)."""
-    return r.share + (r.gap / base.gap * base.share if base.gap > 0 else r.gap)
+    """Each measure as a share of the base's, summed (lower = lighter, smoother, steadier); a raw value when the
+    base measured 0, nothing when either is missing."""
+    return sum(_ratio(getattr(r, f), getattr(base, f)) for f in SCORED)
 
 
 def rank(base: Result, candidates: list, top: int = 3) -> list:
@@ -94,11 +108,11 @@ def _checkpoints(runs: str) -> list:
             if os.path.exists(os.path.join(p, "adapter_config.json"))]
 
 
-def _load_model(adapter: str = ""):
+def _load_model(adapter: str = "", base_model: str = BASE_MODEL):
     import torch
     from omnivoice import OmniVoice
 
-    model = OmniVoice.from_pretrained(BASE_MODEL, device_map="cuda:0", dtype=torch.float16)
+    model = OmniVoice.from_pretrained(base_model, device_map="cuda:0", dtype=torch.float16)
     if adapter:
         from omnivoice.utils.lora import load_lora_adapter
 
@@ -139,9 +153,11 @@ def _measure(name: str, wavs: list, texts: list, reference_emb, whisper, sim_mod
     import torch
 
     from balaur.align import align
-    from balaur.prosody import pace_wpm, phrase_gap, sentence_ends, small_word_share
+    from balaur.prosody import (burst_spread, final_stop_bursts, pace_wpm, pause_spread, phrase_gap, sentence_ends,
+                                small_word_share, split_pause)
 
     shares, gaps, paces, edits, total, likeness = [], [], [], 0, 0, []
+    spreads, splits, bursts = [], [], []
     for path, text in zip(wavs, texts):
         wav, rate = sf.read(path, dtype="float32")
         words = align(wav, rate, text)
@@ -150,26 +166,42 @@ def _measure(name: str, wavs: list, texts: list, reference_emb, whisper, sim_mod
                       pace_wpm(words))
             if None not in values:
                 shares.append(values[0]), gaps.append(values[1]), paces.append(values[2])
+            spreads.append(pause_spread(words)), splits.append(split_pause(words))
+            bursts += final_stop_bursts(wav, rate, words)
         segments, _ = whisper.transcribe(_whisper_input(path), language="en", beam_size=5)
         e, n = word_errors(text, " ".join(s.text for s in segments))
         edits, total = edits + e, total + n
         likeness.append(float(torch.nn.functional.cosine_similarity(reference_emb, _embedding(sim_model, path), dim=-1)))
     if not shares:
         raise RuntimeError(f"{name}: no passage could be measured")
-    return Result(name, median(shares), median(gaps), median(paces), edits / max(total, 1), mean(likeness))
+    return Result(name, median(shares), median(gaps), median(paces), edits / max(total, 1), mean(likeness),
+                  _median([v for v in spreads if v is not None]), _median([v for v in splits if v is not None]),
+                  burst_spread(bursts))
+
+
+def _median(values: list) -> Optional[float]:
+    return median(values) if values else None
+
+
+def _fmt(value: Optional[float], spec: str) -> str:
+    return "–" if value is None else format(value, spec)
 
 
 def _report(base: Result, results: list, top: list, path: str) -> None:
     chosen = {r.name for r in top}
     lines = ["# Lyra checkpoints", "",
              "Lower small-word share and phrase gap = lighter, more blended reading. Gated: faster or slower than "
-             "150–170 wpm (and more than 5 % off the base), > 2 points more word errors, or > 0.03 less like Lyra.", "",
-             "| reading | small-word share | phrase gap (s) | words/min | word errors | likeness | verdict |",
-             "|---|---|---|---|---|---|---|"]
+             "150–170 wpm (and more than 5 % off the base), > 2 points more word errors, or > 0.03 less like Lyra.",
+             "Lower pause spread = the same punctuation gets the same pause; lower k/t/p spread = final consonants "
+             "released alike. Split pause = the pause around a speech tag inside a quote (shown, not scored).", "",
+             "| reading | small-word share | phrase gap (s) | pause spread (s) | split pause (s) | k/t/p spread (dB) "
+             "| words/min | word errors | likeness | verdict |",
+             "|---|---|---|---|---|---|---|---|---|---|"]
     for r in [base] + results:
         verdict = "base" if r is base else ("**top pick**" if r.name in chosen else
                                              ("passes" if rank(base, [r]) else "gated out"))
-        lines.append(f"| {r.name} | {r.share:.3f} | {r.gap:.3f} | {r.wpm:.0f} | {r.wer:.1%} | {r.similarity:.3f} | {verdict} |")
+        lines.append(f"| {r.name} | {r.share:.3f} | {r.gap:.3f} | {_fmt(r.pause_spread, '.3f')} | "
+                     f"{_fmt(r.split_pause, '.3f')} | {_fmt(r.burst_spread, '.1f')} | {r.wpm:.0f} | {r.wer:.1%} | {r.similarity:.3f} | {verdict} |")
     lines += ["", "Listen to: " + (", ".join(f"`judge/{r.name}/`" for r in top) or "none passed – tell Claude")]
     with open(path, "w") as fh:
         fh.write("\n".join(lines) + "\n")
@@ -195,11 +227,13 @@ def _read_and_measure() -> None:
     ap.add_argument("--runs", default="/work/exp/lyra")
     ap.add_argument("--voices", default="/voices")
     ap.add_argument("--work", default="/work")
+    ap.add_argument("--base-model", default=BASE_MODEL, help="the model the checkpoints were trained on")
+    ap.add_argument("--out", default="", help="where readings and the report go (default WORK/judge)")
     args = ap.parse_args()
 
     here = os.path.dirname(__file__)
     texts = passages([os.path.join(here, "passages.txt"), os.path.join(args.work, "passages-private.txt")])
-    out = os.path.join(args.work, "judge")
+    out = args.out or os.path.join(args.work, "judge")
     os.makedirs(out, exist_ok=True)
     prompt = VoiceClonePrompt.load(os.path.join(args.voices, f"{VOICE}.pt"))
     config = OmniVoiceGenerationConfig(guidance_scale=GUIDANCE, denoise=DENOISE)
@@ -218,7 +252,7 @@ def _read_and_measure() -> None:
     for name, adapter in readings:
         if name in done or (os.path.exists(reference) and not needs_reading(out, name, len(texts))):
             continue
-        model = _load_model(adapter)
+        model = _load_model(adapter, args.base_model)
         if not os.path.exists(reference):
             tokens = prompt.ref_audio_tokens.to(model.audio_tokenizer.device).unsqueeze(0)
             sf.write(reference, model.audio_tokenizer.decode(tokens).audio_values[0].cpu().float().numpy().squeeze(),
