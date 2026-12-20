@@ -63,7 +63,7 @@ def test_round_two_config_starts_from_round_one():
 
 
 def test_usage_lists_round_two():
-    out = subprocess.run(["bash", "-c", f'sed -n "/^case/,/^esac/p" "{SCRIPT}" | grep -c "round2 | judge2 | blend2 STEP STEP \[PCT\] | merge2"'],
+    out = subprocess.run(["bash", "-c", f'sed -n "/^case/,/^esac/p" "{SCRIPT}" | grep -c "round2 | judge2 | blend2 STEP|BLEND STEP|BLEND \[PCT\] | merge2"'],
                          capture_output=True, text=True).stdout.strip()
     assert out == "1"
 
@@ -112,7 +112,7 @@ def test_blend_stage_blends_then_judges():
         text = fh.read()
     stage = text[text.index("  blend2)"):]
     stage = stage[:stage.index(";;")]
-    assert "balaur.blend" in stage and 'blend-$a-$b' in stage and "judge2" in stage
+    assert "balaur.blend" in stage and "judge2" in stage
 
 
 def test_merge2_takes_a_blend():
@@ -122,9 +122,22 @@ def test_merge2_takes_a_blend():
     assert out == ["/r/checkpoint-1500", "/r/blend-1000-1500"]
 
 
-def test_blend_stage_takes_a_share():
+def _blend_name(*args: str) -> str:
+    cmd = f'source <(sed -n "/^blend_name()/,/^}}/p" "{SCRIPT}"); blend_name {" ".join(args)}'
+    return subprocess.run(["bash", "-c", cmd], capture_output=True, text=True).stdout.strip()
+
+
+def test_blend_names_say_what_went_in():
+    assert _blend_name("1000", "1500", "50") == "blend-1000-1500"
+    assert _blend_name("1000", "1500", "10") == "blend-1000-1500-10"
+    # a blend blended again: 15 % step 1250, 85 % the 10 % blend
+    assert _blend_name("1250", "blend-1000-1500-10", "15") == "blend-1250-b1000-1500-10-15"
+
+
+def test_blend_stage_takes_steps_or_blends_and_a_share():
     with open(SCRIPT) as fh:
         text = fh.read()
     stage = text[text.index("  blend2)"):]
     stage = stage[:stage.index(";;")]
-    assert '--weight' in stage and 'blend-$a-$b-$pct' in stage
+    assert '--weight' in stage and '"$(adapter2 "$a")"' in stage and '"$(adapter2 "$b")"' in stage
+    assert 'blend_name "$a" "$b" "$pct"' in stage

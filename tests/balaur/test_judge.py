@@ -1,5 +1,7 @@
 """Ranking checkpoints for Lyra (Balaur fork)."""
 
+import os
+
 from balaur.judge import Result, rank
 
 BASE = Result("base", share=0.80, gap=0.10, wpm=158.0, wer=0.03, similarity=0.70)
@@ -153,3 +155,13 @@ def test_weighted_blends_are_named_by_the_first_ones_share(tmp_path):
         (tmp_path / d).mkdir()
         (tmp_path / d / "adapter_config.json").write_text("{}")
     assert [n for n, _ in _checkpoints(str(tmp_path))] == ["step-1500", "blend-1000-1500", "blend-1000-1500-25"]
+
+
+def test_blends_of_blends_are_judged_in_the_order_they_were_made(tmp_path):
+    from balaur.judge import _checkpoints
+
+    for n, d in enumerate(("blend-1250-b1000-1500-10-15", "blend-1000-1500-10", "blend-1000-1500-10.part")):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "adapter_config.json").write_text("{}")
+        os.utime(tmp_path / d / "adapter_config.json", (1000 - n * 100, 1000 - n * 100))
+    assert [n for n, _ in _checkpoints(str(tmp_path))] == ["blend-1000-1500-10", "blend-1250-b1000-1500-10-15"]

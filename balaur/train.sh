@@ -1,7 +1,7 @@
 #!/bin/bash
 # Balaur - Lyra's relaxed-narration LoRA, run inside the training image (setup-training.ps1 starts it).
 #   bash balaur/train.sh fetch | tokenize | trial | train | judge | merge NAME STEP
-#   round 2 (continues from round 1's step 4000): round2 | judge2 | blend2 STEP STEP [PCT] | merge2 NAME STEP|blend-A-B
+#   round 2 (continues from round 1's step 4000): round2 | judge2 | blend2 STEP|BLEND STEP|BLEND [PCT] | merge2 NAME STEP|BLEND
 # Everything is written under /work (E:\Balaur\lyra-training on the PC).
 set -euo pipefail
 cd /src
@@ -99,6 +99,12 @@ adapter2() {
   if [[ "$1" =~ ^[0-9]+$ ]]; then echo "$RUN2/checkpoint-$1"; else echo "$RUN2/$1"; fi
 }
 
+# A blend's folder name: blend-A-B, with -PCT when the first's share is not 50; a blend going in again is bX
+blend_name() { # $1 first, $2 second (step numbers or blend folder names), $3 first's share in %
+  local a="${1/#blend-/b}" b="${2/#blend-/b}"
+  if [ "$3" = 50 ]; then echo "blend-$a-$b"; else echo "blend-$a-$b-$3"; fi
+}
+
 judge2() {
   python -m balaur.judge --runs "$RUN2" --voices /voices --work "$WORK" --base-model "$ROUND1" --out "$WORK/judge2"
 }
@@ -129,11 +135,10 @@ case "${1:-help}" in
       --output_dir "$WORK/merged/$name" ;;
   round2) round2 ;;
   judge2) judge2 ;;
-  blend2) # between two round-2 checkpoints, then judged next to them (only the blend is read);
-          # an optional share of the first in % (default 50: halfway) names it blend-A-B-PCT
-    a="${2:?first step}"; b="${3:?second step}"; pct="${4:-50}"
-    out="$RUN2/blend-$a-$b"; if [ "$pct" != 50 ]; then out="$RUN2/blend-$a-$b-$pct"; fi
-    python -m balaur.blend --a "$RUN2/checkpoint-$a" --b "$RUN2/checkpoint-$b" --out "$out" \
+  blend2) # between two round-2 checkpoints or blends, then judged next to them (only the new blend is read);
+          # an optional share of the first in % (default 50: halfway)
+    a="${2:?first step or blend}"; b="${3:?second step or blend}"; pct="${4:-50}"
+    python -m balaur.blend --a "$(adapter2 "$a")" --b "$(adapter2 "$b")" --out "$RUN2/$(blend_name "$a" "$b" "$pct")" \
       --weight "$(python -c "import sys;print(int(sys.argv[1])/100)" "$pct")"
     judge2 ;;
   merge2)
@@ -141,6 +146,6 @@ case "${1:-help}" in
     omnivoice-merge-lora --base_model "$ROUND1" --lora_adapter "$(adapter2 "$step")" \
       --output_dir "$WORK/merged/$name" ;;
   *) echo "Got: '${*}'"
-     echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP | round2 | judge2 | blend2 STEP STEP [PCT] | merge2 NAME STEP|blend-A-B"
+     echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP | round2 | judge2 | blend2 STEP|BLEND STEP|BLEND [PCT] | merge2 NAME STEP|BLEND"
      exit 2 ;;
 esac

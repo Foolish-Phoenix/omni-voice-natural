@@ -52,3 +52,12 @@ def test_refuses_checkpoints_of_different_shapes(tmp_path):
     b = _adapter(str(tmp_path / "b"), 2, rslora=True)
     with pytest.raises(ValueError):
         blend(a, b, str(tmp_path / "ab"))
+
+
+def test_a_blend_can_be_blended_again(tmp_path):
+    a, b, c = (_adapter(str(tmp_path / n), s) for n, s in (("a", 1), ("b", 2), ("c", 3)))
+    ab = blend(a, b, str(tmp_path / "ab"), weight=0.10)
+    out = blend(c, ab, str(tmp_path / "cab"), weight=0.15)
+    (da, ha), (db, hb), (dc, hc), (d, h) = _delta(a), _delta(b), _delta(c), _delta(out)
+    assert torch.allclose(d, 0.15 * dc + 0.85 * (0.10 * da + 0.90 * db), atol=1e-5)
+    assert torch.allclose(h, 0.15 * hc + 0.85 * (0.10 * ha + 0.90 * hb), atol=1e-6)
