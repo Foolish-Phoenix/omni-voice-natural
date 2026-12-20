@@ -9,6 +9,8 @@ cd /src
 # switches to evaluation (it crashed the first trial after step 50); the plain layers give the same result.
 export USE_HUB_KERNELS=NO
 export TRITON_LIBCUDA_PATH="$(python -m balaur.triton_libcuda)"
+# Round 2 stopped at step 0 with the card full (8.07 GiB allocated); less fragmentation leaves more of it usable
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 WORK=/work
 DATA=$WORK/data
@@ -67,9 +69,25 @@ json.dump(c, open(dst, "w"), indent=4)
 PY
 }
 
+# The card check in setup-training.ps1 runs before hours of preparation; a game, launcher or browser opened
+# meanwhile takes the memory training needs. Check again right before training and wait up to 30 min.
+wait_for_card() { # $1 MiB needed
+  local tries="${CARD_TRIES:-60}" free n
+  for ((n = 1; n <= tries; n++)); do
+    free="$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits | head -n 1 | tr -dc 0-9)"
+    if [ "${free:-0}" -ge "$1" ]; then return 0; fi
+    echo "Only ${free:-0} MiB of the graphics card is free - training needs $1 MiB."
+    echo "Please close games, game launchers and other programs using the card; checking again in 30 s ($n/$tries)."
+    sleep 30
+  done
+  echo "The card stayed busy - run this stage again once it is free (finished steps are skipped)."
+  return 1
+}
+
 train_run() { # $1 output folder, $2 steps, $3 save every (CONFIG_SRC / DATA_CONFIG_USE pick round 2's)
   mkdir -p "$1"
   config_copy "$1/run_config.json" "$2" "$3" "$(latest "$1")"
+  wait_for_card "${NEED_MIB:-6500}"
   accelerate launch --num_processes 1 -m omnivoice.cli.train \
     --train_config "$1/run_config.json" --data_config "${DATA_CONFIG_USE:-$DATA_CONFIG}" --output_dir "$1"
 }

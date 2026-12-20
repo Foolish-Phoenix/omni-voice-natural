@@ -66,3 +66,28 @@ def test_usage_lists_round_two():
     out = subprocess.run(["bash", "-c", f'sed -n "/^case/,/^esac/p" "{SCRIPT}" | grep -c "round2 | judge2 | merge2"'],
                          capture_output=True, text=True).stdout.strip()
     assert out == "1"
+
+
+def _wait_for_card(free_mib: str, tries: str = "2") -> subprocess.CompletedProcess:
+    """Runs wait_for_card with a stand-in nvidia-smi that reports free_mib."""
+    cmd = (f'nvidia-smi() {{ echo {free_mib}; }}; sleep() {{ :; }}; '
+           f'source <(sed -n "/^wait_for_card()/,/^}}/p" "{SCRIPT}"); '
+           f'CARD_TRIES={tries} wait_for_card 6500')
+    return subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+
+
+def test_training_waits_for_a_free_card():
+    """Round 2 ran out of card memory at step 0: something opened during the hours of preparation."""
+    assert _wait_for_card("7200").returncode == 0
+    busy = _wait_for_card("3100")
+    assert busy.returncode != 0
+    assert "3100 MiB" in busy.stdout and "close" in busy.stdout
+
+
+def test_training_checks_the_card_and_eases_fragmentation():
+    with open(SCRIPT) as fh:
+        text = fh.read()
+    assert "export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True" in text
+    body = text[text.index("train_run() {"):]
+    body = body[:body.index("\n}")]
+    assert "wait_for_card" in body
