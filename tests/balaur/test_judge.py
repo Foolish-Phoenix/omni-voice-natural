@@ -135,3 +135,12 @@ def test_report_shows_the_new_measures(tmp_path):
     _report(base, top, top, str(tmp_path / "report.md"))
     text = (tmp_path / "report.md").read_text()
     assert "pause spread" in text and "0.310" in text and "4.0" in text
+
+
+def test_blends_are_judged_after_the_steps(tmp_path):
+    from balaur.judge import _checkpoints
+
+    for d in ("checkpoint-500", "checkpoint-1000", "blend-1000-1500", "blend-x"):
+        (tmp_path / d).mkdir()
+        (tmp_path / d / "adapter_config.json").write_text("{}")
+    assert [n for n, _ in _checkpoints(str(tmp_path))] == ["step-500", "step-1000", "blend-1000-1500"]

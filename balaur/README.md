@@ -46,7 +46,8 @@ fresh LoRA on top of round 1 merged in (`/work/merged/round1`), 1,500 steps, a c
 |---|---|---|
 | `-Stage round2` | merges round 1, streams Expresso, transcribes it, fetches the dialogue lines, tokens, trains | first time ~6 h; run again to resume |
 | `-Stage judge2` | reads the passages with round 1 (the base) and each round-2 checkpoint; `judge2\report.md` | about an hour |
-| `-Stage merge2 -Checkpoint N -Name lyra-dialogue` | a standalone model from the round-2 checkpoint you picked | minutes |
+| `-Stage blend2 -Blend 1000,1500` | one adapter exactly halfway between two checkpoints (`balaur/blend.py`: both changes kept, stacked to rank 32), read and measured next to them in `judge2` | ~5 min |
+| `-Stage merge2 -Checkpoint N -Name lyra-dialogue` (or `-Blend 1000,1500`) | a standalone model from the round-2 checkpoint you picked | minutes |
 
 The judge also measures pause evenness (the spread of pauses after the same kind of punctuation – colons, semicolons,
 dashes and list commas count as commas), the pause around speech tags inside a quote (shown, not scored), and how

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Balaur - Lyra's relaxed-narration LoRA, run inside the training image (setup-training.ps1 starts it).
 #   bash balaur/train.sh fetch | tokenize | trial | train | judge | merge NAME STEP
-#   round 2 (continues from round 1's step 4000): round2 | judge2 | merge2 NAME STEP
+#   round 2 (continues from round 1's step 4000): round2 | judge2 | blend2 STEP STEP | merge2 NAME STEP|blend-A-B
 # Everything is written under /work (E:\Balaur\lyra-training on the PC).
 set -euo pipefail
 cd /src
@@ -94,6 +94,15 @@ train_run() { # $1 output folder, $2 steps, $3 save every (CONFIG_SRC / DATA_CON
 
 steps_of() { python -c "import json,sys;print(json.load(open(sys.argv[1]))['steps'])" "$1"; }
 
+# Round 2's adapter for merge2: a step number, or a blend's folder name (blend-1000-1500)
+adapter2() {
+  if [[ "$1" =~ ^[0-9]+$ ]]; then echo "$RUN2/checkpoint-$1"; else echo "$RUN2/$1"; fi
+}
+
+judge2() {
+  python -m balaur.judge --runs "$RUN2" --voices /voices --work "$WORK" --base-model "$ROUND1" --out "$WORK/judge2"
+}
+
 round2() {
   if [ ! -f "$ROUND1/.complete" ]; then
     rm -rf "$ROUND1"
@@ -119,13 +128,16 @@ case "${1:-help}" in
     omnivoice-merge-lora --base_model k2-fsa/OmniVoice --lora_adapter "$RUN/checkpoint-$step" \
       --output_dir "$WORK/merged/$name" ;;
   round2) round2 ;;
-  judge2) python -m balaur.judge --runs "$RUN2" --voices /voices --work "$WORK" --base-model "$ROUND1" \
-            --out "$WORK/judge2" ;;
+  judge2) judge2 ;;
+  blend2) # halfway between two round-2 checkpoints, then judged next to them (only the blend is read)
+    a="${2:?first step}"; b="${3:?second step}"
+    python -m balaur.blend --a "$RUN2/checkpoint-$a" --b "$RUN2/checkpoint-$b" --out "$RUN2/blend-$a-$b"
+    judge2 ;;
   merge2)
     name="${2:?name}"; step="${3:?checkpoint step}"
-    omnivoice-merge-lora --base_model "$ROUND1" --lora_adapter "$RUN2/checkpoint-$step" \
+    omnivoice-merge-lora --base_model "$ROUND1" --lora_adapter "$(adapter2 "$step")" \
       --output_dir "$WORK/merged/$name" ;;
   *) echo "Got: '${*}'"
-     echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP | round2 | judge2 | merge2 NAME STEP"
+     echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP | round2 | judge2 | blend2 STEP STEP | merge2 NAME STEP|blend-A-B"
      exit 2 ;;
 esac

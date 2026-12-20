@@ -9,13 +9,16 @@
 #                                             the speech; then about 3.5 h of training; safe to run again)
 #   ... -Stage judge2                        (judge2\report.md, round 1 as the base)
 #   ... -Stage merge2 -Checkpoint 1500 -Name lyra-dialogue
+#   ... -Stage blend2 -Blend 1000,1500       (halfway between two checkpoints, then judged next to them)
+#   ... -Stage merge2 -Blend 1000,1500 -Name lyra-dialogue   (merges that blend)
 # Everything goes to E:\Balaur\lyra-training. OmniVoice (Lyra's reading) is stopped while this runs and started again after.
 
 param(
-  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'merge2')][string]$Stage = 'trial',
+  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'merge2')][string]$Stage = 'trial',
   [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
   [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
   [int]$Checkpoint = 0,
+  [int[]]$Blend = @(),                                # two round-2 steps, e.g. -Blend 1000,1500
   [ValidatePattern('^[a-z0-9-]{1,40}$')][string]$Name = 'lyra-relaxed',
   [string]$Branch = 'main'
 )
@@ -30,7 +33,11 @@ function Stop-With([string]$Text) { Write-Host "`n$Text" -ForegroundColor Yellow
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
   [Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { Stop-With 'Open PowerShell with "Run as administrator" and run this again.' }
-if ($Stage -in 'merge', 'merge2' -and $Checkpoint -le 0) { Stop-With 'Merge needs -Checkpoint <step>, e.g. -Checkpoint 2500 (from judge\report.md).' }
+if ($Stage -eq 'blend2' -and $Blend.Count -ne 2) { Stop-With 'Name two checkpoints, e.g. -Blend 1000,1500' }
+if ($Blend.Count -notin 0, 2) { Stop-With 'Name two checkpoints, e.g. -Blend 1000,1500' }
+$adapter = if ($Blend.Count -eq 2) { "blend-$($Blend[0])-$($Blend[1])" } else { "$Checkpoint" }
+
+if ($Stage -in 'merge', 'merge2' -and $Checkpoint -le 0 -and $Blend.Count -eq 0) { Stop-With 'Merge needs -Checkpoint <step>, e.g. -Checkpoint 2500 (from judge\report.md).' }
 
 Step 'Docker'
 $ErrorActionPreference = 'Continue'
@@ -73,7 +80,7 @@ $downloaded = Join-Path $env:USERPROFILE 'Downloads\passages-private.txt'
 if (-not (Test-Path $private) -and (Test-Path $downloaded)) { Copy-Item $downloaded $private; Write-Host 'Private passages copied.' }
 
 # A plain string array: a switch block unrolls arrays, and splatting a lone string passed nothing to train.sh
-[string[]]$runArgs = if ($Stage -in 'merge', 'merge2') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
+[string[]]$runArgs = if ($Stage -eq 'merge') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -eq 'merge2') { $Stage, $Name, $adapter } elseif ($Stage -eq 'blend2') { $Stage, "$($Blend[0])", "$($Blend[1])" } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
 Step "Running: $($runArgs -join ' ')"
 $code = 1
 try {
@@ -93,5 +100,6 @@ switch ($Stage) {
   'merge' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo)." -ForegroundColor Green }
   'round2' { Write-Host "`nRound 2 trained. Next: -Stage judge2." -ForegroundColor Green }
   'judge2' { Write-Host "`nDone. Read $Dir\judge2\report.md and listen to the top picks in $Dir\judge2." -ForegroundColor Green }
+  'blend2' { Write-Host "`nDone. Listen to $Dir\judge2\$adapter and read $Dir\judge2\report.md." -ForegroundColor Green }
   'merge2' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo)." -ForegroundColor Green }
 }

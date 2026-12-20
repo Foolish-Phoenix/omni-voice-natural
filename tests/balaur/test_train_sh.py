@@ -63,7 +63,7 @@ def test_round_two_config_starts_from_round_one():
 
 
 def test_usage_lists_round_two():
-    out = subprocess.run(["bash", "-c", f'sed -n "/^case/,/^esac/p" "{SCRIPT}" | grep -c "round2 | judge2 | merge2"'],
+    out = subprocess.run(["bash", "-c", f'sed -n "/^case/,/^esac/p" "{SCRIPT}" | grep -c "round2 | judge2 | blend2 STEP STEP | merge2"'],
                          capture_output=True, text=True).stdout.strip()
     assert out == "1"
 
@@ -105,3 +105,18 @@ def test_round_two_batches_fit_the_8gb_card():
     assert two["max_sample_tokens"] <= two["batch_tokens"]
     assert two["batch_tokens"] * two["gradient_accumulation_steps"] == \
         one["batch_tokens"] * one["gradient_accumulation_steps"]
+
+
+def test_blend_stage_blends_then_judges():
+    with open(SCRIPT) as fh:
+        text = fh.read()
+    stage = text[text.index("  blend2)"):]
+    stage = stage[:stage.index(";;")]
+    assert "balaur.blend" in stage and '"$RUN2/blend-$a-$b"' in stage and "judge2" in stage
+
+
+def test_merge2_takes_a_blend():
+    cmd = (f'source <(sed -n "/^adapter2()/,/^}}/p" "{SCRIPT}"); RUN2=/r; '
+           'adapter2 1500; adapter2 blend-1000-1500')
+    out = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True).stdout.split()
+    assert out == ["/r/checkpoint-1500", "/r/blend-1000-1500"]
