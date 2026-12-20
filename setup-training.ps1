@@ -18,7 +18,8 @@ param(
   [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
   [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
   [int]$Checkpoint = 0,
-  [int[]]$Blend = @(),                                # two round-2 steps, e.g. -Blend 1000,1500
+  # two round-2 steps, e.g. -Blend 1000,1500 (a string: "powershell -File" hands 1000,1500 over as one word)
+  [ValidatePattern('^(\d+,\d+)?$')][string]$Blend = '',
   [ValidatePattern('^[a-z0-9-]{1,40}$')][string]$Name = 'lyra-relaxed',
   [string]$Branch = 'main'
 )
@@ -33,11 +34,11 @@ function Stop-With([string]$Text) { Write-Host "`n$Text" -ForegroundColor Yellow
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
   [Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { Stop-With 'Open PowerShell with "Run as administrator" and run this again.' }
-if ($Stage -eq 'blend2' -and $Blend.Count -ne 2) { Stop-With 'Name two checkpoints, e.g. -Blend 1000,1500' }
-if ($Blend.Count -notin 0, 2) { Stop-With 'Name two checkpoints, e.g. -Blend 1000,1500' }
-$adapter = if ($Blend.Count -eq 2) { "blend-$($Blend[0])-$($Blend[1])" } else { "$Checkpoint" }
+[string[]]$pair = if ($Blend) { $Blend -split ',' } else { @() }
+if ($Stage -eq 'blend2' -and $pair.Count -ne 2) { Stop-With 'Name two checkpoints, e.g. -Blend 1000,1500' }
+$adapter = if ($pair.Count -eq 2) { "blend-$($pair[0])-$($pair[1])" } else { "$Checkpoint" }
 
-if ($Stage -in 'merge', 'merge2' -and $Checkpoint -le 0 -and $Blend.Count -eq 0) { Stop-With 'Merge needs -Checkpoint <step>, e.g. -Checkpoint 2500 (from judge\report.md).' }
+if ($Stage -in 'merge', 'merge2' -and $Checkpoint -le 0 -and $pair.Count -eq 0) { Stop-With 'Merge needs -Checkpoint <step>, e.g. -Checkpoint 2500 (from judge\report.md).' }
 
 Step 'Docker'
 $ErrorActionPreference = 'Continue'
@@ -80,7 +81,7 @@ $downloaded = Join-Path $env:USERPROFILE 'Downloads\passages-private.txt'
 if (-not (Test-Path $private) -and (Test-Path $downloaded)) { Copy-Item $downloaded $private; Write-Host 'Private passages copied.' }
 
 # A plain string array: a switch block unrolls arrays, and splatting a lone string passed nothing to train.sh
-[string[]]$runArgs = if ($Stage -eq 'merge') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -eq 'merge2') { $Stage, $Name, $adapter } elseif ($Stage -eq 'blend2') { $Stage, "$($Blend[0])", "$($Blend[1])" } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
+[string[]]$runArgs = if ($Stage -eq 'merge') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -eq 'merge2') { $Stage, $Name, $adapter } elseif ($Stage -eq 'blend2') { $Stage, $pair[0], $pair[1] } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
 Step "Running: $($runArgs -join ' ')"
 $code = 1
 try {
