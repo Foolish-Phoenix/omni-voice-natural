@@ -72,5 +72,5 @@ case "${1:-help}" in
     name="${2:?name}"; step="${3:?checkpoint step}"
     omnivoice-merge-lora --base_model k2-fsa/OmniVoice --lora_adapter "$RUN/checkpoint-$step" \
       --output_dir "$WORK/merged/$name" ;;
-  *) echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP"; exit 2 ;;
+  *) echo "Got: '${*}'"; echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP"; exit 2 ;;
 esac

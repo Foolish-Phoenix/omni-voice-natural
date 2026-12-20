@@ -62,17 +62,13 @@ if ($free -lt $NeedMiB) {
 }
 Write-Host "$free MiB free"
 
-$runArgs = switch ($Stage) {
-  'trial' { @('trial') }
-  'full'  { @('train') }
-  'judge' { @('judge') }
-  'merge' { @('merge', $Name, "$Checkpoint") }
-}
+# A plain string array: a switch block unrolls arrays, and splatting a lone string passed nothing to train.sh
+[string[]]$runArgs = if ($Stage -eq 'merge') { 'merge', $Name, "$Checkpoint" } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
 Step "Running: $($runArgs -join ' ')"
 $code = 1
 try {
   # --name: Ctrl+C here stops the training container too (docker stop below)
-  docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${Voices}:/voices:ro" $Image bash balaur/train.sh @runArgs
+  docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${Voices}:/voices:ro" $Image bash balaur/train.sh $runArgs
   $code = $LASTEXITCODE
 } finally {
   docker stop balaur-lyra-run *> $null
