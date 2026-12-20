@@ -63,7 +63,7 @@ def test_round_two_config_starts_from_round_one():
 
 
 def test_usage_lists_round_two():
-    out = subprocess.run(["bash", "-c", f'sed -n "/^case/,/^esac/p" "{SCRIPT}" | grep -c "round2 | judge2 | blend2 STEP|BLEND STEP|BLEND \[PCT\] | guide2 STEP|BLEND | merge2"'],
+    out = subprocess.run(["bash", "-c", f'sed -n "/^case/,/^esac/p" "{SCRIPT}" | grep -c "round2 | judge2 | blend2 STEP|BLEND STEP|BLEND \[PCT\] | guide2 STEP|BLEND \\[G,G\\] | merge2"'],
                          capture_output=True, text=True).stdout.strip()
     assert out == "1"
 
@@ -148,4 +148,4 @@ def test_guidance_stage_is_wired():
         text = fh.read()
     stage = text[text.index("  guide2)"):]
     stage = stage[:stage.index(";;")]
-    assert '--variants' in stage and '--guidances 1.0,1.25' in stage and '--variants "$step"' in stage
+    assert '--variants' in stage and 'guidances="${3:-1.0,1.25}"' in stage and '--guidances "$guidances"' in stage and '--variants "$step"' in stage

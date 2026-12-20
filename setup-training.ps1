@@ -15,6 +15,7 @@
 #   ... -Stage merge2 -Blend 1000,1500 [-Share 25] -Name lyra-dialogue   (merges that blend)
 #   ... -Stage guide2 -Checkpoint 1500       (guidance test: 1500 again at guidance 1.0 and 1.25, and another draw)
 #   ... -Stage guide2 -Blend blend-1000-1500-10   (the same for a blend)
+#   ... -Stage guide2 -Checkpoint 1500 -Guidance 1.35,1.4   (other guidances)
 # Everything goes to E:\Balaur\lyra-training. OmniVoice (Lyra's reading) is stopped while this runs and started again after.
 
 # No positional parameters: a stray word (the 1500 of -Blend 1000 1500) must not become -Dir
@@ -27,7 +28,8 @@ param(
   # two round-2 steps, e.g. -Blend 1000,1500 (a string: "powershell -File" hands 1000,1500 over as one word)
   # (Windows PowerShell may also hand it over as 1000 1500: the second number then lands in $Rest)
   [ValidatePattern('^[\w, -]*$')][string]$Blend = '',
-  [ValidateRange(1, 99)][int]$Share = 50,           # the first checkpoint's share of a blend in %
+  [ValidateRange(1, 99)][int]$Share = 50,
+  [ValidatePattern('^\d(\.\d+)?(,\d(\.\d+)?)*$')][string]$Guidance = '1.0,1.25',  # the guidance test's guidances           # the first checkpoint's share of a blend in %
   [ValidatePattern('^[a-z0-9-]{1,40}$')][string]$Name = 'lyra-relaxed',
   [string]$Branch = 'main',
   [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest = @()
@@ -95,7 +97,7 @@ $downloaded = Join-Path $env:USERPROFILE 'Downloads\passages-private.txt'
 if (-not (Test-Path $private) -and (Test-Path $downloaded)) { Copy-Item $downloaded $private; Write-Host 'Private passages copied.' }
 
 # A plain string array: a switch block unrolls arrays, and splatting a lone string passed nothing to train.sh
-[string[]]$runArgs = if ($Stage -eq 'merge') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -eq 'merge2') { $Stage, $Name, $adapter } elseif ($Stage -eq 'guide2') { $Stage, $guided } elseif ($Stage -eq 'blend2') { $Stage, $pair[0], $pair[1], "$Share" } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
+[string[]]$runArgs = if ($Stage -eq 'merge') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -eq 'merge2') { $Stage, $Name, $adapter } elseif ($Stage -eq 'guide2') { $Stage, $guided, $Guidance } elseif ($Stage -eq 'blend2') { $Stage, $pair[0], $pair[1], "$Share" } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
 Step "Running: $($runArgs -join ' ')"
 $code = 1
 try {
