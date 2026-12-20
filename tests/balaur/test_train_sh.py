@@ -91,3 +91,17 @@ def test_training_checks_the_card_and_eases_fragmentation():
     body = text[text.index("train_run() {"):]
     body = body[:body.index("\n}")]
     assert "wait_for_card" in body
+
+
+def test_round_two_batches_fit_the_8gb_card():
+    """Round 2 ran out of card memory at step 0 with round 1's 2048-token batches; same tokens per step."""
+    import json
+
+    here = os.path.join(os.path.dirname(__file__), "..", "..", "balaur", "config")
+    one = json.load(open(os.path.join(here, "train_config_lyra_lora.json")))
+    two = json.load(open(os.path.join(here, "train_config_lyra2.json")))
+    assert two["batch_tokens"] == 1024 and two["max_batch_size"] == 8
+    # one sample alone may fill a batch (the bucketer yields it anyway): 1000 tokens is about 35 s with its text
+    assert two["max_sample_tokens"] <= two["batch_tokens"]
+    assert two["batch_tokens"] * two["gradient_accumulation_steps"] == \
+        one["batch_tokens"] * one["gradient_accumulation_steps"]
