@@ -47,7 +47,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $Image = 'balaur-lyra-training'
 $Zip = "https://codeload.github.com/Foolish-Phoenix/omni-voice-natural/zip/refs/heads/$Branch"
-$NeedMiB = 6500   # 8 GB card; Windows and a browser may hold 0.5-1.2 GB of it when it also drives the monitor
+# 8 GB card; Windows and a browser may hold 0.5-1.2 GB of it when it also drives the monitor.
+# Training needs about 6.5 GB; the voice stages only read with the model (about 3 GB).
+$NeedMiB = if ($Stage -in 'voices', 'voicebank') { 4000 } else { 6500 }
 
 function Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 function Stop-With([string]$Text) { Write-Host "`n$Text" -ForegroundColor Yellow; exit 1 }
@@ -99,7 +101,7 @@ if ($free -lt $NeedMiB) {
   $running = (docker ps --format '{{.Names}}') -join ', '
   nvidia-smi --query-compute-apps=process_name,used_memory --format=csv,noheader
   Restore-Reading
-  Stop-With "Only $free MiB of the graphics card's memory is free - training needs about $NeedMiB MiB. Running containers: $running. Stop the one using the card (Chatterbox: docker stop chatterbox-tts-api-uv-gpu) and close games or other GPU programs, then run this again."
+  Stop-With "Only $free MiB of the graphics card's memory is free - this stage needs about $NeedMiB MiB. Running containers: $running. Stop the one using the card (Chatterbox: docker stop chatterbox-tts-api-uv-gpu) and close games or other GPU programs, then run this again."
 }
 Write-Host "$free MiB free"
 

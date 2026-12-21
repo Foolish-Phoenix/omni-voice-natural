@@ -223,3 +223,11 @@ def test_pc_script_passes_the_chosen_cast():
         text = fh.read()
     assert "[ValidatePattern('^[a-z0-9=, ]*$')][string]$Cast = ''" in text
     assert "elseif ($Stage -eq 'voices' -and $Cast) { $Stage, $Name, ($Cast -replace ' ', '') }" in text
+
+
+def test_reading_only_stages_need_less_card_memory():
+    ps1 = os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1")
+    with open(ps1, encoding="utf-8") as fh:
+        text = fh.read()
+    assert "$NeedMiB = if ($Stage -in 'voices', 'voicebank') { 4000 } else { 6500 }" in text
+    assert "this stage needs about $NeedMiB MiB" in text
