@@ -87,3 +87,25 @@ def test_the_most_typical_candidate_wins_not_the_liveliest():
 
 def test_delivery_words_by_liveliness_within_the_gender():
     assert [vb.delivery_word(i, 15) for i in (0, 7, 14)] == ["flat delivery", "even delivery", "lively delivery"]
+
+
+def test_words_ignore_case_and_punctuation():
+    assert vb.words("“Well, I never—expected it!” he said.") == ["well", "i", "never", "expected", "it", "he", "said"]
+    assert vb.words("Isn't it 'fine'?") == ["isn't", "it", "fine"]
+
+
+def test_a_clip_is_kept_only_when_its_words_are_what_is_heard():
+    text = "He went on down the lane to the farm."
+    assert vb.heard_right(text, " He went on down the lane to the farm.")
+    assert vb.heard_right(text, "He went on down a lane to the farm")        # one word misheard in the middle
+    assert not vb.heard_right(text, "He went on down the lane to the farm, thee'd.")  # a word the text leaves out
+    assert not vb.heard_right(text, "And he went on down the lane to the farm.")
+    assert not vb.heard_right(text, "He went down the lane farm.")
+
+
+def test_clips_are_tried_most_typical_first():
+    assert vb.by_typical({"b": 1.2, "c": 3.4, "d": 2.0, "e": 2.2, "f": 4.0}) == ["e", "d", "b", "c", "f"]
+
+
+def test_the_clip_loses_its_rumble_before_cloning():
+    assert vb.CLIP_FILTER == "highpass=f=80"

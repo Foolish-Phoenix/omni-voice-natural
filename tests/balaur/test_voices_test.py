@@ -71,9 +71,29 @@ def test_unknown_variant_is_refused():
         vt.jobs("loud")
 
 
-def test_shift_filter():
-    assert vt.shift_filter(-3.0, 0.93) == "rubberband=pitch=0.840896:tempo=0.930000:formant=preserved"
-    assert vt.shift_filter(0, 1.0) == ""
+def test_piece_filter_cuts_rumble_and_shifts_when_asked():
+    assert vt.piece_filter(-3.0, 0.93) == "highpass=f=80,rubberband=pitch=0.840896:tempo=0.930000:formant=preserved"
+    assert vt.piece_filter(0, 1.0) == "highpass=f=80"
+
+
+def test_fade_starts_and_ends_at_silence_and_leaves_the_middle():
+    audio = np.ones(RATE, dtype=np.float32)
+    faded = vt.fade(audio, RATE)
+    assert faded[0] == 0 and faded[-1] == 0 and faded[RATE // 2] == 1
+    assert faded[int(vt.FADE_IN_S * RATE)] == 1 and faded[-int(vt.FADE_OUT_S * RATE) - 1] == 1
+
+
+def _level(audio, hz):
+    return np.abs(np.fft.rfft(audio))[int(hz * len(audio) / RATE)]
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+def test_finish_takes_out_the_rumble_and_keeps_the_voice(tmp_path):
+    t = np.arange(RATE) / RATE
+    audio = (0.3 * np.sin(2 * np.pi * 30 * t) + 0.3 * np.sin(2 * np.pi * 440 * t)).astype(np.float32)
+    out = vt.finish(audio, RATE, 0, 1.0, str(tmp_path))
+    assert 20 * np.log10(_level(out, 30) / _level(audio, 30)) < -12
+    assert 20 * np.log10(_level(out, 440) / _level(audio, 440)) > -1
 
 
 def test_trim_drops_quiet_edges_and_keeps_a_margin():
@@ -91,7 +111,7 @@ def test_trim_keeps_silence_as_it_is():
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 def test_shift_raises_a_tone_by_an_octave(tmp_path):
     tone = (0.3 * np.sin(np.arange(RATE) * 2 * np.pi * 220 / RATE)).astype(np.float32)
-    shifted = vt.shift(tone, RATE, 12.0, 1.0, str(tmp_path))
+    shifted = vt.finish(tone, RATE, 12.0, 1.0, str(tmp_path))
     spectrum = np.abs(np.fft.rfft(shifted))
     peak_hz = np.argmax(spectrum) * RATE / len(shifted)
     assert abs(peak_hz - 440) < 15

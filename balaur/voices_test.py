@@ -36,6 +36,9 @@ PARAGRAPH_S = 0.8
 QUIET_DB = -45.0          # trim: frames below this at a piece's edges are silence
 FRAME_S = 0.02
 MARGIN_S = 0.03
+FADE_IN_S = 0.01          # every piece fades in and out, so a cut edge never clicks
+FADE_OUT_S = 0.02
+HIGHPASS_HZ = 80          # below this: rumble and mic pops, not voice
 HALF = 0.5                # 4-acted-pitch: share of 2's shift
 STRONG_GUIDANCE = 2.0     # 7-acted-strong-g2: guidance on the character lines
 CLIP_S = 9.0              # 5-cast-readers: a reader's clip, as close to this as there is
@@ -134,25 +137,34 @@ def jobs(variant: str) -> list:
             for p, lines in enumerate(SCENE) for i, (speaker, text) in enumerate(lines)]
 
 
-def shift_filter(semitones: float, tempo: float) -> str:
-    """ffmpeg's rubberband filter for a pitch shift that keeps the voice's formants; '' when nothing changes."""
+def piece_filter(semitones: float, tempo: float) -> str:
+    """ffmpeg filters for every piece: rumble and mic pops below HIGHPASS_HZ out (readers' home recordings carry
+    them into a cloned voice), then a pitch shift that keeps the voice's formants when one is asked for."""
+    chain = f"highpass=f={HIGHPASS_HZ}"
     if semitones == 0 and tempo == 1.0:
-        return ""
-    return f"rubberband=pitch={2 ** (semitones / 12):.6f}:tempo={tempo:.6f}:formant=preserved"
+        return chain
+    return chain + f",rubberband=pitch={2 ** (semitones / 12):.6f}:tempo={tempo:.6f}:formant=preserved"
 
 
-def shift(audio: np.ndarray, rate: int, semitones: float, tempo: float, scratch: str) -> np.ndarray:
+def fade(audio: np.ndarray, rate: int) -> np.ndarray:
+    """Short fades at both ends, so a piece that stops while still loud does not click."""
+    out = audio.astype(np.float32).copy()
+    fade_in, fade_out = int(FADE_IN_S * rate), int(FADE_OUT_S * rate)
+    out[:fade_in] *= np.linspace(0.0, 1.0, fade_in, endpoint=False, dtype=np.float32)
+    out[len(out) - fade_out:] *= np.linspace(1.0, 0.0, fade_out, dtype=np.float32)
+    return out
+
+
+def finish(audio: np.ndarray, rate: int, semitones: float, tempo: float, scratch: str) -> np.ndarray:
+    """A trimmed piece made ready to join: filtered (piece_filter) and faded at its ends."""
     import soundfile as sf
 
-    chain = shift_filter(semitones, tempo)
-    if not chain:
-        return audio
     src, dst = os.path.join(scratch, "in.wav"), os.path.join(scratch, "out.wav")
     sf.write(src, audio, rate, subtype="FLOAT")
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-af", chain, "-c:a", "pcm_f32le", dst],
-                   check=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-af", piece_filter(semitones, tempo),
+                    "-c:a", "pcm_f32le", dst], check=True)
     out, _ = sf.read(dst, dtype="float32")
-    return out
+    return fade(out, rate)
 
 
 def trim(audio: np.ndarray, rate: int) -> np.ndarray:
@@ -244,7 +256,7 @@ def _render() -> None:
                 audio = model.generate(text=job.text, voice_clone_prompt=prompt, instruct=job.describe,
                                        generation_config=config)[0]
                 audio = trim(np.asarray(audio, dtype=np.float32).squeeze(), rate)
-                pieces.append((shift(audio, rate, job.semitones, job.tempo, scratch), job.gap))
+                pieces.append((finish(audio, rate, job.semitones, job.tempo, scratch), job.gap))
             path = os.path.join(args.out, f"{n}-{variant}.wav")
             sf.write(path, join(pieces, rate), rate)
             print(f"Read: {n}-{variant}", flush=True)

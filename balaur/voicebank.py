@@ -5,7 +5,8 @@ characters from the descriptions, with a sample line read by the books' model so
 
 Takes COUNT men and COUNT women from round 1's readers (balaur/selection/readers.tsv, LibriTTS-R, CC BY 4.0),
 evenly spread from the deepest to the highest voice (leaving out pitches where men and women overlap),
-each cloned from the reader's most typical clip (pitch movement nearest their usual), and writes:
+each cloned from the reader's most typical clip (pitch movement nearest their usual) whose words Whisper hears
+as written, with rumble below 80 Hz taken out, and writes:
   voicebank.json      id, gender, pitch, pace, a description, the user's notes, the clip and its words
   clips/<id>.wav/.txt the reader's recording the voice is cloned from
   prompts/<id>.pt     OmniVoice's voice prompt made from it
@@ -17,7 +18,8 @@ import argparse
 import csv
 import json
 import os
-import shutil
+import re
+import subprocess
 from typing import Optional
 
 COUNT = 15
@@ -38,6 +40,12 @@ CANDIDATES = 12
 DELIVERY_WORDS = ("flat delivery", "even delivery", "lively delivery")
 PITCH_HZ = (60.0, 400.0)  # pitch search range for liveliness
 PITCH_RATE = 16000
+CLIP_FILTER = "highpass=f=80"  # rumble and mic pops out of a reader's clip: a cloned voice copies them
+WHISPER = "small.en"
+EDGE_WORDS = 2            # a clip's first and last words must be heard as written (a leftover word there is
+MAX_WORD_DIFF = 1         # what the clone says before each line); the word counts may differ by this much
+# a word: letters, digits, apostrophes. Example: "isn't" in "Isn't it 'fine'?"
+WORD = re.compile(r"[a-z0-9']+")
 SAMPLE = ('"Well, I never expected to see you here. But I suppose it can\'t be helped, '
           'so come in out of the rain and tell me everything."')
 
@@ -90,12 +98,29 @@ def candidates(lengths: dict, count: int = CANDIDATES) -> list:
     return [u for _, u in sorted((abs(s - CLIP_S), u) for u, s in lengths.items() if low <= s <= high)][:count]
 
 
+def by_typical(spreads: dict) -> list:
+    """Clips (id: pitch movement) ordered from the reader's most typical (nearest their median) outwards."""
+    if not spreads:
+        return []
+    middle = sorted(spreads.values())[len(spreads) // 2]
+    return sorted(spreads, key=lambda u: abs(spreads[u] - middle))
+
+
 def typical(spreads: dict) -> Optional[str]:
     """The clip whose pitch movement is nearest the reader's median: their natural speaking tone."""
-    if not spreads:
-        return None
-    middle = sorted(spreads.values())[len(spreads) // 2]
-    return min(spreads, key=lambda u: abs(spreads[u] - middle))
+    order = by_typical(spreads)
+    return order[0] if order else None
+
+
+def words(text: str) -> list:
+    return [w.strip("'") for w in WORD.findall(text.lower()) if w.strip("'")]
+
+
+def heard_right(text: str, heard: str) -> bool:
+    """Whether Whisper heard a clip say its written words: same first and last words, nearly the same count."""
+    said, heard_words = words(text), words(heard)
+    return (len(heard_words) >= EDGE_WORDS and abs(len(said) - len(heard_words)) <= MAX_WORD_DIFF
+            and said[:EDGE_WORDS] == heard_words[:EDGE_WORDS] and said[-EDGE_WORDS:] == heard_words[-EDGE_WORDS:])
 
 
 def voice_id(gender: str, rank: int) -> str:
@@ -130,19 +155,29 @@ def _clips(wav_dir: str) -> dict:
     return clips
 
 
-def _choose_clip(wav_dir: str, uids: list) -> Optional[tuple]:
-    """(clip id, seconds, liveliness) of a reader's most typical clip near CLIP_S, or None."""
+def _choose_clip(wav_dir: str, uids: list, whisper) -> Optional[tuple]:
+    """(clip id, seconds, liveliness) of a reader's most typical clip near CLIP_S whose words Whisper hears as
+    written, or None."""
     import librosa
     import soundfile as sf
 
     lengths = {u: sf.info(os.path.join(wav_dir, u + ".wav")).duration for u in uids}
-    spreads = {}
+    audio, spreads = {}, {}
     for uid in candidates(lengths):
-        wav, _ = librosa.load(os.path.join(wav_dir, uid + ".wav"), sr=PITCH_RATE)
-        hz, _, _ = librosa.pyin(wav, fmin=PITCH_HZ[0], fmax=PITCH_HZ[1], sr=PITCH_RATE)
+        audio[uid], _ = librosa.load(os.path.join(wav_dir, uid + ".wav"), sr=PITCH_RATE)
+        hz, _, _ = librosa.pyin(audio[uid], fmin=PITCH_HZ[0], fmax=PITCH_HZ[1], sr=PITCH_RATE)
         spreads[uid] = liveliness(hz)
-    uid = typical(spreads)
-    return None if uid is None else (uid, lengths[uid], round(spreads[uid], 2))
+    for uid in by_typical(spreads):
+        with open(os.path.join(wav_dir, uid + ".txt")) as fh:
+            text = fh.read()
+        segments, _ = whisper.transcribe(audio[uid], language="en")
+        if heard_right(text, " ".join(s.text for s in segments)):
+            return uid, lengths[uid], round(spreads[uid], 2)
+    return None
+
+
+def _clean_clip(src: str, dst: str) -> None:
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", src, "-af", CLIP_FILTER, dst], check=True)
 
 
 def main() -> None:
@@ -155,6 +190,7 @@ def main() -> None:
 def _build() -> None:
     import soundfile as sf
     import torch
+    from faster_whisper import WhisperModel
     from omnivoice import OmniVoice
     from omnivoice.models.omnivoice import OmniVoiceGenerationConfig
 
@@ -176,10 +212,16 @@ def _build() -> None:
     model = OmniVoice.from_pretrained(args.model, device_map=args.device,
                                       dtype=torch.float32 if args.device == "cpu" else torch.float16)
     config = OmniVoiceGenerationConfig(guidance_scale=GUIDANCE, denoise=DENOISE)
+    on_card = args.device != "cpu"
+    whisper = WhisperModel(WHISPER, device="cuda" if on_card else "cpu", compute_type="float16" if on_card else "int8")
     voices = []
     for gender in GENDERS:
-        chosen = [(r, _choose_clip(wav_dir, clips[r["speaker_id"]]))
+        chosen = [(r, _choose_clip(wav_dir, clips[r["speaker_id"]], whisper))
                   for r in spread(rows, set(clips), gender, args.count)]
+        for r, c in chosen:
+            if c is None:
+                print(f"Skipped LibriTTS-R reader {r['speaker_id']}: no clip whose words Whisper heard as written",
+                      flush=True)
         chosen = [(r, c) for r, c in chosen if c is not None]
         by_life = sorted(range(len(chosen)), key=lambda i: chosen[i][1][2])
         delivery = {i: delivery_word(rank, len(chosen)) for rank, i in enumerate(by_life)}
@@ -188,7 +230,7 @@ def _build() -> None:
                 text = fh.read().strip()
             e = entry(row, rank, len(chosen), uid, text, round(seconds, 1), lively, delivery[rank])
             clip = os.path.join(args.out, e["clip"])
-            shutil.copyfile(os.path.join(wav_dir, uid + ".wav"), clip)
+            _clean_clip(os.path.join(wav_dir, uid + ".wav"), clip)
             with open(clip[:-len(".wav")] + ".txt", "w") as fh:
                 fh.write(text + "\n")
             prompt = model.create_voice_clone_prompt(ref_audio=clip, ref_text=text)
