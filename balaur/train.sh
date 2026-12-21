@@ -2,6 +2,7 @@
 # Balaur - Lyra's relaxed-narration LoRA, run inside the training image (setup-training.ps1 starts it).
 #   bash balaur/train.sh fetch | tokenize | trial | train | judge | merge NAME STEP
 #   round 3 (continues from round 2's step 1500): round3 | judge3 | blend3 | guide3 | merge3 NAME STEP|BLEND
+#   character voices test (a merged model reads one scene five ways): voices [NAME]
 #   round 2 (continues from round 1's step 4000): round2 | judge2 | blend2 STEP|BLEND STEP|BLEND [PCT] | guide2 STEP|BLEND [G,G] | merge2 NAME STEP|BLEND
 # Everything is written under /work (E:\Balaur\lyra-training on the PC).
 set -euo pipefail
@@ -194,7 +195,10 @@ case "${1:-help}" in
     name="${2:?name}"; step="${3:?checkpoint step}"
     omnivoice-merge-lora --base_model "$ROUND2" --lora_adapter "$(adapter_in "$RUN3" "$step")" \
       --output_dir "$WORK/merged/$name" ;;
+  voices)
+    name="${2:-lyra-r3}"
+    python -m balaur.voices_test --model "$WORK/merged/$name" --voices /voices --out "$WORK/voices-test" ;;
   *) echo "Got: '${*}'"
-     echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP | round2 | judge2 | blend2 STEP|BLEND STEP|BLEND [PCT] | guide2 STEP|BLEND [G,G] | merge2 NAME STEP|BLEND | round3 | judge3 | blend3 … | guide3 … | merge3 NAME STEP|BLEND"
+     echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP | round2 | judge2 | blend2 STEP|BLEND STEP|BLEND [PCT] | guide2 STEP|BLEND [G,G] | merge2 NAME STEP|BLEND | round3 | judge3 | blend3 … | guide3 … | merge3 NAME STEP|BLEND | voices [NAME]"
      exit 2 ;;
 esac

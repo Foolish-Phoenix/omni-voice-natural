@@ -175,3 +175,23 @@ def test_adapters_are_found_in_either_round():
            'adapter_in /r3 300; adapter_in /r3 blend-200-300')
     out = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True).stdout.split()
     assert out == ["/r3/checkpoint-300", "/r3/blend-200-300"]
+
+
+def test_voices_stage_reads_the_scene_with_a_merged_model():
+    with open(SCRIPT) as fh:
+        text = fh.read()
+    stage = text[text.index("  voices)"):]
+    stage = stage[:stage.index(";;")]
+    assert 'name="${2:-lyra-r3}"' in stage and "balaur.voices_test" in stage
+    assert '--model "$WORK/merged/$name"' in stage and '--out "$WORK/voices-test"' in stage
+    usage = text[text.index("Usage:"):]
+    assert "voices [NAME]" in usage
+
+
+def test_pc_script_offers_the_voices_stage():
+    ps1 = os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1")
+    with open(ps1, encoding="utf-8") as fh:
+        text = fh.read()
+    assert "'voices'" in text[text.index("[ValidateSet("):text.index("[string]$Stage")]
+    assert "$Stage -eq 'voices' -and -not $PSBoundParameters.ContainsKey('Name')" in text
+    assert "elseif ($Stage -eq 'voices') { $Stage, $Name }" in text
