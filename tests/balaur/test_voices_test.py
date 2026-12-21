@@ -117,20 +117,19 @@ def test_acted_strong_g2_raises_guidance_on_character_lines_only():
     assert (anne.describe, anne.guidance, tag.guidance) == ("female, child, very high pitch", 2.0, None)
 
 
-READERS = [
-    {"speaker_id": "11", "gender": "m", "pitch_hz": "130"},
-    {"speaker_id": "12", "gender": "m", "pitch_hz": "98"},
-    {"speaker_id": "13", "gender": "m", "pitch_hz": "92"},   # no clips on the PC
-    {"speaker_id": "21", "gender": "f", "pitch_hz": "160"},
-    {"speaker_id": "22", "gender": "f", "pitch_hz": "175"},
-    {"speaker_id": "23", "gender": "f", "pitch_hz": "190"},
-    {"speaker_id": "24", "gender": "f", "pitch_hz": "230"},
-]
+def test_cast_is_read_from_the_users_choice():
+    assert vt.parse_cast("matthew=m04, anne=f12,marilla=f07") == {"matthew": "m04", "anne": "f12", "marilla": "f07"}
 
 
-def test_readers_lowest_man_highest_woman_and_a_lower_woman():
-    picked = vt.pick_readers(READERS, {"11", "12", "21", "22", "23", "24"})
-    assert picked == {"matthew": "12", "anne": "24", "marilla": "22"}
+def test_cast_must_name_every_character_with_a_bank_id():
+    for bad in ("matthew=m04,anne=f12", "matthew=m04,anne=f12,marilla=x7", "matthew=m04,anne=f12,marilla=f07,bob=m01"):
+        with pytest.raises(ValueError):
+            vt.parse_cast(bad)
+
+
+def test_a_new_cast_reads_the_cast_file_again():
+    assert ("5", "cast-readers") not in [(str(n), v) for n, v in vt.todo(["5-cast-readers.wav"])]
+    assert (5, "cast-readers") in vt.todo(["5-cast-readers.wav"], recast=True)
 
 
 def test_clip_closest_to_nine_seconds_within_bounds():

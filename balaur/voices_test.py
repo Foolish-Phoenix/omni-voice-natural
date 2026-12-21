@@ -1,13 +1,14 @@
 """Character voices test: Lyra reads one dialogue scene several ways, so the user can hear which way of
 "putting on" a voice for each character sounds most like a real audiobook narrator.
 
-    python -m balaur.voices_test --model /work/merged/lyra-r3 --voices /voices --data /work/data --out /work/voices-test
+    python -m balaur.voices_test --model /work/merged/lyra-r3 --voices /voices --out /work/voices-test \\
+        [--cast matthew=m04,anne=f12,marilla=f07]
 
   1-plain            each paragraph whole, as the books are read now
   2-pitch            quotes on their own; each character's quotes shifted in pitch (formants kept) and pace
   3-acted            quotes on their own; OmniVoice told who speaks (e.g. "male, elderly, low pitch"), Lyra's clip kept
   4-acted-pitch      3 plus half of 2's pitch shift, to keep each character steady
-  5-cast-readers     each character a real reader's voice (a LibriTTS-R clip from round 1's data), Lyra narrates
+  5-cast-readers     each character a voice from the voice bank (balaur.voicebank, --cast), Lyra narrates
   6-acted-strong     3 with stronger descriptions ("very low pitch", "very high pitch")
   7-acted-strong-g2  6 with guidance 2.0 on the character lines, pushing harder towards the description
 
@@ -39,12 +40,13 @@ HALF = 0.5                # 4-acted-pitch: share of 2's shift
 STRONG_GUIDANCE = 2.0     # 7-acted-strong-g2: guidance on the character lines
 CLIP_S = 9.0              # 5-cast-readers: a reader's clip, as close to this as there is
 CLIP_RANGE_S = (5.0, 14.0)
-MARILLA_RANK = 1          # 5-cast-readers: Marilla is the second-lowest woman (the lowest can sound like a man)
 NARRATOR = "lyra"
 VARIANTS = ("plain", "pitch", "acted", "acted-pitch", "cast-readers", "acted-strong", "acted-strong-g2")
 
 # a piece ends its sentence: . ! ? or … , maybe followed by a closing quote. Example: 'he said shyly.' 'Gables?"'
 CLOSES = re.compile(r"[.!?…][\"”’]?$")
+# a voice bank id: m or f and two digits. Example: 'm04' 'f12'
+BANK_ID = re.compile(r"^[mf]\d{2}$")
 # the next piece starts a new sentence: a capital or an opening quote. Example: '"It isn\'t heavy.' 'Matthew took'
 OPENS = re.compile(r"^[\"“A-Z]")
 
@@ -175,15 +177,13 @@ def join(pieces: list, rate: int) -> np.ndarray:
                            for a, g in pieces]).astype(np.float32)
 
 
-def pick_readers(rows: list, available: set) -> dict:
-    """Round 1's readers (readers.tsv rows) with clips on the PC -> character: speaker id.
-    Matthew the lowest man, Anne the highest woman, Marilla the second-lowest woman."""
-    def by_pitch(gender: str) -> list:
-        found = [r for r in rows if r["gender"] == gender and r["speaker_id"] in available]
-        return [r["speaker_id"] for r in sorted(found, key=lambda r: float(r["pitch_hz"]))]
-
-    men, women = by_pitch("m"), by_pitch("f")
-    return {"matthew": men[0], "anne": women[-1], "marilla": women[min(MARILLA_RANK, len(women) - 2)]}
+def parse_cast(text: str) -> dict:
+    """"matthew=m04,anne=f12,marilla=f07" -> character: voice bank id; every character, bank ids only."""
+    pairs = dict(p.strip().split("=", 1) for p in text.split(",") if "=" in p)
+    pairs = {k.strip(): v.strip() for k, v in pairs.items()}
+    if set(pairs) != set(CAST) or not all(BANK_ID.match(v) for v in pairs.values()):
+        raise ValueError(f"Name a voice bank id for each of {', '.join(CAST)}, e.g. matthew=m04,anne=f12,marilla=f07")
+    return pairs
 
 
 def pick_clip(lengths: dict) -> Optional[str]:
@@ -193,36 +193,10 @@ def pick_clip(lengths: dict) -> Optional[str]:
     return min(fits)[1] if fits else None
 
 
-def todo(existing: list) -> list:
-    """(number, variant) still to read: a file already there is kept."""
-    return [(n, v) for n, v in enumerate(VARIANTS, 1) if f"{n}-{v}.wav" not in existing]
-
-
-def _reader_voices(model, data: str, here: str) -> dict:
-    """5-cast-readers: each character's voice from one of round 1's readers."""
-    import csv
-
-    import soundfile as sf
-
-    wav_dir = os.path.join(data, "wav")
-    clips = {}
-    for name in os.listdir(wav_dir):
-        if name.endswith(".wav"):
-            clips.setdefault(name.split("_")[0], []).append(name[:-len(".wav")])
-    with open(os.path.join(here, "selection", "readers.tsv")) as fh:
-        rows = list(csv.DictReader(fh, delimiter="\t"))
-    voices = {}
-    for character, speaker in pick_readers(rows, set(clips)).items():
-        lengths = {u: sf.info(os.path.join(wav_dir, u + ".wav")).duration for u in clips[speaker]}
-        uid = pick_clip(lengths)
-        if uid is None:
-            raise SystemExit(f"No clip of 5-14 s for reader {speaker} ({character})")
-        with open(os.path.join(wav_dir, uid + ".txt")) as fh:
-            text = fh.read().strip()
-        voices[character] = model.create_voice_clone_prompt(ref_audio=os.path.join(wav_dir, uid + ".wav"),
-                                                            ref_text=text)
-        print(f"{character}: LibriTTS-R reader {speaker}, clip {uid} ({lengths[uid]:.1f} s)", flush=True)
-    return voices
+def todo(existing: list, recast: bool = False) -> list:
+    """(number, variant) still to read: a file already there is kept, except the cast's when a cast is chosen."""
+    return [(n, v) for n, v in enumerate(VARIANTS, 1)
+            if f"{n}-{v}.wav" not in existing or (recast and v == "cast-readers")]
 
 
 def main() -> None:
@@ -241,7 +215,8 @@ def _render() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--model", required=True, help="a merged model folder, e.g. /work/merged/lyra-r3")
     ap.add_argument("--voices", default="/voices")
-    ap.add_argument("--data", default="/work/data", help="round 1's recordings (data/wav), for 5-cast-readers")
+    ap.add_argument("--bank", default="/work/voicebank", help="the voice bank (balaur.voicebank), for 5-cast-readers")
+    ap.add_argument("--cast", default="", help="voice bank ids per character, e.g. matthew=m04,anne=f12,marilla=f07")
     ap.add_argument("--out", default="/work/voices-test")
     ap.add_argument("--guidance", type=float, default=GUIDANCE)
     ap.add_argument("--device", default="cuda:0", help="cpu for a slow check without a graphics card")
@@ -253,9 +228,11 @@ def _render() -> None:
     lyra = VoiceClonePrompt.load(os.path.join(args.voices, "lyra-ov.pt"))
     configs = {g: OmniVoiceGenerationConfig(guidance_scale=g, denoise=DENOISE)
                for g in (args.guidance, STRONG_GUIDANCE)}
-    work = todo(os.listdir(args.out))
-    readers = any(v == "cast-readers" for _, v in work)
-    cast = _reader_voices(model, args.data, os.path.dirname(__file__)) if readers else {}
+    chosen = parse_cast(args.cast) if args.cast else {}
+    work = todo(os.listdir(args.out), recast=bool(chosen))
+    if not chosen:
+        work = [(n, v) for n, v in work if v != "cast-readers"]
+    cast = {c: VoiceClonePrompt.load(os.path.join(args.bank, "prompts", f"{vid}.pt")) for c, vid in chosen.items()}
     rate = model.sampling_rate
     with tempfile.TemporaryDirectory() as scratch:
         for n, variant in work:

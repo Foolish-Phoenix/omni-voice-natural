@@ -182,10 +182,11 @@ def test_voices_stage_reads_the_scene_with_a_merged_model():
         text = fh.read()
     stage = text[text.index("  voices)"):]
     stage = stage[:stage.index(";;")]
-    assert 'name="${2:-lyra-r3}"' in stage and "balaur.voices_test" in stage
-    assert '--model "$WORK/merged/$name"' in stage and '--data "$DATA"' in stage and '--out "$WORK/voices-test"' in stage
+    assert 'name="${2:-lyra-r3}"' in stage and "balaur.voices_test" in stage and 'cast="${3:-}"' in stage
+    assert '${cast:+--cast "$cast"}' in stage
+    assert '--model "$WORK/merged/$name"' in stage and '--bank "$WORK/voicebank"' in stage and '--out "$WORK/voices-test"' in stage
     usage = text[text.index("Usage:"):]
-    assert "voices [NAME]" in usage
+    assert "voices [NAME [CAST]]" in usage
 
 
 def test_pc_script_offers_the_voices_stage():
@@ -193,5 +194,32 @@ def test_pc_script_offers_the_voices_stage():
     with open(ps1, encoding="utf-8") as fh:
         text = fh.read()
     assert "'voices'" in text[text.index("[ValidateSet("):text.index("[string]$Stage")]
-    assert "$Stage -eq 'voices' -and -not $PSBoundParameters.ContainsKey('Name')" in text
-    assert "elseif ($Stage -eq 'voices') { $Stage, $Name }" in text
+    assert "$Stage -in 'voices', 'voicebank' -and -not $PSBoundParameters.ContainsKey('Name')" in text
+    assert "elseif ($Stage -in 'voices', 'voicebank') { $Stage, $Name }" in text
+
+
+def test_voicebank_stage_builds_from_round_one_readers():
+    with open(SCRIPT) as fh:
+        text = fh.read()
+    stage = text[text.index("  voicebank)"):]
+    stage = stage[:stage.index(";;")]
+    assert 'name="${2:-lyra-r3}"' in stage and "balaur.voicebank" in stage
+    assert '--model "$WORK/merged/$name"' in stage and '--data "$DATA"' in stage and '--out "$WORK/voicebank"' in stage
+    assert "voicebank [NAME]" in text[text.index("Usage:"):]
+
+
+def test_pc_script_offers_the_voicebank_stage():
+    ps1 = os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1")
+    with open(ps1, encoding="utf-8") as fh:
+        text = fh.read()
+    assert "'voicebank'" in text[text.index("[ValidateSet("):text.index("[string]$Stage")]
+    assert "$Stage -in 'voices', 'voicebank' -and -not $PSBoundParameters.ContainsKey('Name')" in text
+    assert "elseif ($Stage -in 'voices', 'voicebank') { $Stage, $Name }" in text
+
+
+def test_pc_script_passes_the_chosen_cast():
+    ps1 = os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1")
+    with open(ps1, encoding="utf-8") as fh:
+        text = fh.read()
+    assert "[ValidatePattern('^[a-z0-9=, ]*$')][string]$Cast = ''" in text
+    assert "elseif ($Stage -eq 'voices' -and $Cast) { $Stage, $Name, ($Cast -replace ' ', '') }" in text

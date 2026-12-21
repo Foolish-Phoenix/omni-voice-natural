@@ -22,12 +22,14 @@
 #   ... -Stage blend3 / guide3 / merge3      (as blend2 / guide2 / merge2, on round 3's checkpoints)
 # Character voices (Lyra reads one scene five ways; E:\Balaur\lyra-training\voices-test):
 #   ... -Stage voices                        (the merged lyra-r3; -Name for another merged model)
+#   ... -Stage voicebank                     (15 men and 15 women for characters: voicebank\samples, voicebank.json)
+#   ... -Stage voices -Cast matthew=m04,anne=f12,marilla=f07   (the scene with those bank voices: 5-cast-readers)
 # Everything goes to E:\Balaur\lyra-training. OmniVoice (Lyra's reading) is stopped while this runs and started again after.
 
 # No positional parameters: a stray word (the 1500 of -Blend 1000 1500) must not become -Dir
 [CmdletBinding(PositionalBinding = $false)]
 param(
-  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices')][string]$Stage = 'trial',
+  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank')][string]$Stage = 'trial',
   [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
   [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
   [int]$Checkpoint = 0,
@@ -37,6 +39,8 @@ param(
   [ValidateRange(1, 99)][int]$Share = 50,
   [ValidatePattern('^\d(\.\d+)?(,\d(\.\d+)?)*$')][string]$Guidance = '1.0,1.25',  # the guidance test's guidances           # the first checkpoint's share of a blend in %
   [ValidatePattern('^[a-z0-9-]{1,40}$')][string]$Name = 'lyra-relaxed',
+  # -Stage voices: voice bank ids per character, e.g. -Cast matthew=m04,anne=f12,marilla=f07
+  [ValidatePattern('^[a-z0-9=, ]*$')][string]$Cast = '',
   [string]$Branch = 'main',
   [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest = @()
 )
@@ -61,7 +65,7 @@ $adapter = if ($pair.Count -ne 2) { "$Checkpoint" } elseif ($Share -eq 50) { "bl
 if ($Stage -in 'guide2', 'guide3' -and $Checkpoint -le 0 -and $pair.Count -ne 1) { Stop-With 'Name one reading, e.g. -Checkpoint 1500 or -Blend blend-1000-1500-10' }
 $guided = if ($pair.Count -eq 1) { $pair[0] } else { "$Checkpoint" }
 if ($Stage -eq 'guide3' -and -not $PSBoundParameters.ContainsKey('Guidance')) { $Guidance = '1.25,1.5' }
-if ($Stage -eq 'voices' -and -not $PSBoundParameters.ContainsKey('Name')) { $Name = 'lyra-r3' }
+if ($Stage -in 'voices', 'voicebank' -and -not $PSBoundParameters.ContainsKey('Name')) { $Name = 'lyra-r3' }
 if ($Stage -in 'merge', 'merge2', 'merge3' -and $Checkpoint -le 0 -and $pair.Count -eq 0) { Stop-With 'Merge needs -Checkpoint <step>, e.g. -Checkpoint 2500 (from judge\report.md).' }
 
 Step 'Docker'
@@ -105,7 +109,7 @@ $downloaded = Join-Path $env:USERPROFILE 'Downloads\passages-private.txt'
 if (-not (Test-Path $private) -and (Test-Path $downloaded)) { Copy-Item $downloaded $private; Write-Host 'Private passages copied.' }
 
 # A plain string array: a switch block unrolls arrays, and splatting a lone string passed nothing to train.sh
-[string[]]$runArgs = if ($Stage -eq 'merge') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -in 'merge2', 'merge3') { $Stage, $Name, $adapter } elseif ($Stage -in 'guide2', 'guide3') { $Stage, $guided, $Guidance } elseif ($Stage -in 'blend2', 'blend3') { $Stage, $pair[0], $pair[1], "$Share" } elseif ($Stage -eq 'voices') { $Stage, $Name } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
+[string[]]$runArgs = if ($Stage -eq 'merge') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -in 'merge2', 'merge3') { $Stage, $Name, $adapter } elseif ($Stage -in 'guide2', 'guide3') { $Stage, $guided, $Guidance } elseif ($Stage -in 'blend2', 'blend3') { $Stage, $pair[0], $pair[1], "$Share" } elseif ($Stage -eq 'voices' -and $Cast) { $Stage, $Name, ($Cast -replace ' ', '') } elseif ($Stage -in 'voices', 'voicebank') { $Stage, $Name } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
 Step "Running: $($runArgs -join ' ')"
 $code = 1
 try {
@@ -132,6 +136,7 @@ switch ($Stage) {
   'blend3' { Write-Host "`nDone. Listen to $Dir\judge3\$adapter and read $Dir\judge3\report.md." -ForegroundColor Green }
   'guide3' { Write-Host "`nDone. Listen to the guidance folders for $guided in $Dir\judge3 and read report.md." -ForegroundColor Green }
   'merge3' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo); the books read at guidance 1.5 unless BOOK_OMNIVOICE_GUIDANCE says otherwise." -ForegroundColor Green }
-  'voices' { Write-Host "`nDone. Listen to 1-plain ... 5-cast in $Dir\voices-test." -ForegroundColor Green }
+  'voices' { Write-Host "`nDone. Listen to the files in $Dir\voices-test." -ForegroundColor Green }
+  'voicebank' { Write-Host "`nDone. Listen to $Dir\voicebank\samples; add your own words to each voice's notes in voicebank.json." -ForegroundColor Green }
   'merge2' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo)." -ForegroundColor Green }
 }
