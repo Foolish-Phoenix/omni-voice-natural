@@ -62,10 +62,32 @@ def _read_cache(path: str) -> dict:
                 for r in csv.DictReader(fh, delimiter="\t")}
 
 
+LINE_LIMIT_S = 120        # one line longer than this is skipped (unmeasured lines are left out of the mix)
+STALL_S = 300             # no line finished for this long: the workers are restarted on what is left
+MAX_RESTARTS = 3
+
+
+class _LineTooLong(Exception):
+    pass
+
+
+def _too_long(*_) -> None:
+    raise _LineTooLong()
+
+
 def _measure_item(item: tuple) -> tuple:
+    import signal
+
     uid, kind, path = item
-    with open(path[:-len(".wav")] + ".txt") as fh:
-        return uid, kind, measure(path, fh.read().strip())
+    signal.signal(signal.SIGALRM, _too_long)
+    signal.alarm(LINE_LIMIT_S)
+    try:
+        with open(path[:-len(".wav")] + ".txt") as fh:
+            return uid, kind, measure(path, fh.read().strip())
+    except _LineTooLong:
+        return uid, kind, None
+    finally:
+        signal.alarm(0)
 
 
 def _one_thread() -> None:
@@ -75,19 +97,42 @@ def _one_thread() -> None:
     torch.set_num_threads(1)
 
 
-# Thread pools the maths libraries start per process; set before the workers start, so each one stays on one core
-# (on the PC: 7 workers x every core = 309 threads at 800 % CPU, crawling)
-ONE_CORE = ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMBA_NUM_THREADS")
+# Set before the workers start (they inherit them): the maths libraries' thread pools on one core each (on the PC,
+# 7 workers x every core = 309 threads at 800 % CPU, crawling), and no graphics card - seven workers sharing it
+# under Docker Desktop stopped at line 900 with nothing moving; alignment on the processor is fast enough.
+WORKER_ENV = {"OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "NUMBA_NUM_THREADS": "1",
+              "CUDA_VISIBLE_DEVICES": ""}
 
 
 def _pooled(todo: list):
+    """Results as lines finish (any order); a stall restarts the workers on the lines not yet back."""
     import multiprocessing
-    from concurrent.futures import ProcessPoolExecutor
 
-    os.environ.update({name: "1" for name in ONE_CORE})  # spawned workers inherit these
-
-    with ProcessPoolExecutor(WORKERS, mp_context=multiprocessing.get_context("spawn"), initializer=_one_thread) as pool:
-        yield from pool.map(_measure_item, todo, chunksize=4)
+    saved = {k: os.environ.get(k) for k in WORKER_ENV}
+    os.environ.update(WORKER_ENV)
+    left = {item[0]: item for item in todo}
+    try:
+        for attempt in range(MAX_RESTARTS + 1):
+            pool = multiprocessing.get_context("spawn").Pool(WORKERS, initializer=_one_thread)
+            results = pool.imap_unordered(_measure_item, list(left.values()))
+            try:
+                while left:
+                    uid, kind, rise = results.next(timeout=STALL_S)
+                    left.pop(uid, None)
+                    yield uid, kind, rise
+                pool.close()
+                return
+            except multiprocessing.TimeoutError:
+                print(f"No line finished for {STALL_S} s - restarting the workers on {len(left)} lines", flush=True)
+            finally:
+                pool.terminate()
+        print(f"Still stuck after {MAX_RESTARTS} restarts: {len(left)} lines left out", flush=True)
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 def _measured_here(todo: list, measure_line):
