@@ -94,3 +94,24 @@ Runs Lyra's side in the training image (`balaur.qwen_lyra`: her clip as `lyra-cl
 designed voice – how a sellable narrator would be made). One model on the card at a time. `summary.txt` gives length
 and words per minute. First run downloads ~9 GB of Qwen models into `E:\Balaur\lyra-training\hf`. Checked on CPU in
 the cloud: all three read the scene's first paragraph word for word, at 200–214 words per minute (Lyra ~182).
+
+## Fantasy reading for the next round (2026-12-21)
+
+For whichever voice comes next (sellable: LibriVox is public domain, Libriheavy's labels Apache-2.0 – no Expresso,
+no OmniVoice weights needed for the data itself). Lines keep their punctuation and quotes (`text_original`).
+
+- Books: 68 picked by hand by title and author (`selection/fantasy_books.tsv`: 49 fantasy – Baum's Oz, Lang's fairy books, MacDonald,
+  Kipling, Nesbit, Haggard, Burroughs, Grahame, Lofting … – and 19 "dark": ghost and gothic stories, at most a fifth of the hours).
+- Readers: everyone with enough quoted fantasy in Libriheavy's medium set; one row group each forced-aligned
+  (wav2vec2, as round 1): pace, the gap between words inside an unpunctuated phrase (p90), the pause at a quote's
+  speech tag ("…," she said) and at commas, how even the pauses are, pitch rise. Kept: 140–185 wpm; ranked by tight
+  phrases, a tag pause near 0.25 s, commas near 0.32 s, even pauses, moderate pitch.
+- Lines: quotes first (split by a tag, then tagged, lead-in, other quotes), then narration with phrase marks, at most
+  30 min per reader, about 30 h, each gender at least 40 %.
+
+| Step | What | Where |
+|---|---|---|
+| `python -m balaur.pick_fantasy scan / measure / choose --work <dir>` | the selection (done in the cloud) | writes `selection/fantasy.tsv` |
+| `setup-training.ps1 -Stage fantasy` | downloads only the chosen row groups: 24 kHz WAV + punctuated text + train/dev manifests in `fantasy\`; no training, card untouched | the PC |
+
+Not tokenized yet: the tokens belong to the model that trains on it (OmniVoice or Qwen3-TTS), which is still open.

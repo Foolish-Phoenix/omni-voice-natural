@@ -199,3 +199,32 @@ def pitch_rise(times: list, hz: list, words: list) -> Optional[float]:
         return None
     levels = [median(v) for v in map(inside, _phrases(words)) if v]
     return max(0.0, max(levels) - median(usual))
+
+
+# --------------------------------------------------------- phrases and quote tags (the fantasy round)
+
+# A word ending in punctuation: a pause after it belongs to the punctuation, not to the phrase
+ENDS_IN_PUNCTUATION = re.compile(r"[,.;:!?\u2014\u2013\-\"\u201d\u2019')\]]$")
+# A word that opens a quote or a bracket
+OPENS = re.compile(r"^[\"\u201c\u2018'(\[]")
+# A quote closing after , ! ? or a dash: "Why, so I am!" | ‘What?’
+QUOTE_CLOSES = re.compile(r"[,!?\u2014\-][\"\u201d\u2019']$")
+
+
+def inphrase_gaps(words: list) -> list:
+    """Every silence between two words of a phrase: no punctuation after the first, no quote opening the second."""
+    return [_pause_after(words, i) for i in range(len(words) - 1)
+            if not ENDS_IN_PUNCTUATION.search(words[i].text) and not OPENS.search(words[i + 1].text)]
+
+
+def tag_pauses(words: list) -> list:
+    """The pauses where a quote meets its speech tag: after the quote closes ("…am!" | said), and before a split quote
+    opens again (said the King, | "but…")."""
+    pauses = []
+    for i in range(len(words) - 1):
+        if QUOTE_CLOSES.search(words[i].text) and not OPENS.search(words[i + 1].text):
+            pauses.append(_pause_after(words, i))
+            reopen = next((j for j in range(i + 2, min(len(words), i + 2 + MAX_TAG_WORDS)) if OPENS.search(words[j].text)), None)
+            if reopen is not None:
+                pauses.append(_pause_after(words, reopen - 1))
+    return pauses

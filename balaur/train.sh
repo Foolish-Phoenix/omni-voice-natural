@@ -4,6 +4,7 @@
 #   round 3 (continues from round 2's step 1500): round3 | judge3 | blend3 | guide3 | merge3 NAME STEP|BLEND
 #   character voices test (a merged model reads one scene several ways): voices [NAME]
 #   voice bank for characters (15 men, 15 women from round 1's readers, described, with samples): voicebank [NAME]
+#   fantasy reading for the next round (public domain, sellable; no training, no graphics card): fantasy
 #   Qwen listening test, Lyra's side (her clip for Qwen + her reading of the same texts): qwen-lyra [NAME]
 #   round 2 (continues from round 1's step 4000): round2 | judge2 | blend2 STEP|BLEND STEP|BLEND [PCT] | guide2 STEP|BLEND [G,G] | merge2 NAME STEP|BLEND
 # Everything is written under /work (E:\Balaur\lyra-training on the PC).
@@ -138,6 +139,12 @@ round2() {
   CONFIG_SRC=$CONFIG2 DATA_CONFIG_USE=$DATA_CONFIG2 train_run "$RUN2" "$(steps_of "$CONFIG2")" 250
 }
 
+# Fantasy lines chosen for pauses and cadence around quotes (balaur/selection/fantasy.tsv): WAV + punctuated text +
+# manifests in /work/fantasy. Not tokenized: which model trains on it (OmniVoice, Qwen) is not decided yet.
+fantasy() {
+  python -m balaur.pick_fantasy fetch --work "$WORK/fantasy"
+}
+
 round3() {
   if [ ! -f "$ROUND2/.complete" ]; then
     rm -rf "$ROUND2"
@@ -183,6 +190,7 @@ case "${1:-help}" in
     omnivoice-merge-lora --base_model "$ROUND1" --lora_adapter "$(adapter2 "$step")" \
       --output_dir "$WORK/merged/$name" ;;
   round3) round3 ;;
+  fantasy) fantasy ;;
   judge3) judge3 ;;
   blend3)
     a="${2:?first step or blend}"; b="${3:?second step or blend}"; pct="${4:-50}"

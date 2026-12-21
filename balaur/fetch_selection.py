@@ -37,10 +37,24 @@ def _wanted(utterances_tsv: str) -> dict:
     return shards
 
 
+TRAIN_RATE = 24000  # LibriTTS-R's rate; Libriheavy's Opus lines (48 kHz) are brought down to it
+
+
+def safe_name(uid: str) -> str:
+    """A line id usable as a file name (Libriheavy's ids are paths)."""
+    return uid.replace("/", "__")
+
+
 def _write(wav_dir: str, uid: str, audio: bytes, text: str) -> None:
     import soundfile as sf
 
     samples, rate = sf.read(io.BytesIO(audio), dtype="float32")
+    if samples.ndim > 1:
+        samples = samples.mean(axis=1)
+    if rate != TRAIN_RATE:
+        import librosa
+
+        samples, rate = librosa.resample(samples, orig_sr=rate, target_sr=TRAIN_RATE), TRAIN_RATE
     final = os.path.join(wav_dir, f"{uid}.wav")
     part = final + PART
     sf.write(part, samples, rate, format="WAV", subtype="PCM_16")
@@ -90,15 +104,19 @@ def fetch(utterances_tsv: str, out_dir: str, dev_share: float = 0.02, read_shard
     return train_path, dev_path
 
 
-def _hub_open(name: str):
-    from huggingface_hub import HfFileSystem
+def _hub_opener(dataset: str) -> Callable:
+    def open_file(name: str):
+        from huggingface_hub import HfFileSystem
 
-    return HfFileSystem().open(f"datasets/{DATASET}/{name}", "rb")
+        return HfFileSystem().open(f"datasets/{dataset}/{name}", "rb")
+
+    return open_file
 
 
-def fetch_rows(rows_tsv: str, out_dir: str, open_file: Optional[Callable] = None) -> list:
+def fetch_rows(rows_tsv: str, out_dir: str, open_file: Optional[Callable] = None, dataset: str = DATASET,
+               text_column: str = "text_normalized") -> list:
     """Fetch the lines a selection with a row_group column lists, reading only those row groups (not whole shards).
-    Returns the ids on disk."""
+    Each line is saved under its safe name (ids that are paths get "__" for "/"). Returns the names on disk."""
     import pyarrow.parquet as pq
 
     wav_dir = os.path.join(out_dir, "wav")
@@ -107,20 +125,21 @@ def fetch_rows(rows_tsv: str, out_dir: str, open_file: Optional[Callable] = None
     with open(rows_tsv, newline="") as fh:
         for row in csv.DictReader(fh, delimiter="\t"):
             wanted.setdefault(row["parquet_file"], {}).setdefault(int(row["row_group"]), set()).add(row["id"])
-    opener = open_file or _hub_open
+    opener = open_file or _hub_opener(dataset)
     for shard, groups in sorted(wanted.items()):
-        missing = {g: {u for u in ids if not _done(wav_dir, u)} for g, ids in groups.items()}
+        missing = {g: {u for u in ids if not _done(wav_dir, safe_name(u))} for g, ids in groups.items()}
         missing = {g: ids for g, ids in missing.items() if ids}
         if not missing:
             continue
         with opener(shard) as fh:
             f = pq.ParquetFile(fh)
             for g, ids in sorted(missing.items()):
-                for row in f.read_row_group(g, columns=["id", "audio", "text_normalized"]).to_pylist():
+                for row in f.read_row_group(g, columns=["id", "audio", text_column]).to_pylist():
                     if row["id"] in ids:
-                        _write(wav_dir, row["id"], row["audio"]["bytes"], row["text_normalized"])
+                        _write(wav_dir, safe_name(row["id"]), row["audio"]["bytes"], row[text_column])
         print(f"{shard}: {sum(map(len, missing.values()))} lines", flush=True)
-    return sorted(u for groups in wanted.values() for ids in groups.values() for u in ids if _done(wav_dir, u))
+    names = {safe_name(u) for groups in wanted.values() for ids in groups.values() for u in ids}
+    return sorted(n for n in names if _done(wav_dir, n))
 
 
 def write_manifests(items: list, out_dir: str, dev_share: float = 0.02) -> tuple:

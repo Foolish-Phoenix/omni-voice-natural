@@ -143,3 +143,28 @@ def test_write_manifests_mixes_sources_and_repeats(tmp_path):
     assert dev_ids == ["u0", "u2", "u4"]
     assert train_ids == ["u1", "u1-r1", "u3", "u5"]
     assert json.loads(open(dev).readline())["text"].startswith("t")
+
+
+def test_fetch_rows_from_another_dataset_keeps_punctuated_text_and_makes_safe_file_names(tmp_path):
+    from balaur.fetch_selection import fetch_rows
+
+    shard = tmp_path / "m.parquet"
+    uid = "medium/100/oz_librivox/oz_01_12"
+    table = pa.table({"id": [uid, "medium/100/oz_librivox/oz_01_13"],
+                      "audio": [{"bytes": _flac(0.5), "path": "a.opus"}, {"bytes": _flac(0.5), "path": "b.opus"}],
+                      "text_original": ['"Why, so I am!" said the King.', "Then he left."]})
+    pq.write_table(table, shard)
+    tsv = tmp_path / "fantasy.tsv"
+    tsv.write_text(f"id\tspeaker_id\tkind\tgroup\tseconds\tparquet_file\trow_group\n{uid}\t100\ttagged\tfantasy\t0.5\tdefault/medium/m.parquet\t0\n")
+    opened = []
+
+    def open_file(name):
+        opened.append(name)
+        return open(shard, "rb")
+
+    ids = fetch_rows(str(tsv), str(tmp_path / "out"), open_file=open_file, text_column="text_original")
+    assert ids == ["medium__100__oz_librivox__oz_01_12"]
+    assert opened == ["default/medium/m.parquet"]
+    wav = tmp_path / "out" / "wav"
+    assert (wav / "medium__100__oz_librivox__oz_01_12.txt").read_text() == '"Why, so I am!" said the King.'
+    assert sorted(p.name for p in wav.iterdir()) == ["medium__100__oz_librivox__oz_01_12.txt", "medium__100__oz_librivox__oz_01_12.wav"]

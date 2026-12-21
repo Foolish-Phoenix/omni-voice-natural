@@ -27,3 +27,10 @@ Round 2 also trains on **Expresso** (Tu Anh Nguyen et al., "EXPRESSO: A Benchmar
 Expressive Speech Resynthesis", Interspeech 2023), licence [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)
 – so a model trained with it is for personal, non-commercial listening. Nothing of Expresso is in this repository
 except its speech-segment list (from textlesslib, MIT).
+
+`fantasy.tsv` and `fantasy_books.tsv` list lines and books from **Libriheavy** (Wei Kang, Xiaoyu Yang, Zengwei Yao
+et al., "Libriheavy: a 50,000 hours ASR corpus with punctuation casing and context", ICASSP 2024; labels
+[Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0)), in the copy re-encoded from LibriVox's recordings by
+mythicinfinity (https://huggingface.co/datasets/mythicinfinity/libriheavy). The recordings are LibriVox readings in
+the **public domain**, so a model trained only on these and the LibriTTS-R lines may be sold (credit as above). Only
+ids, files and row groups are kept here – no text or audio. How they were chosen: `balaur/pick_fantasy.py`.

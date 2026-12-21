@@ -24,6 +24,9 @@
 #   ... -Stage voices                        (the merged lyra-r3; -Name for another merged model)
 #   ... -Stage voicebank                     (15 men and 15 women for characters: voicebank\samples, voicebank.json)
 #   ... -Stage voices -Cast matthew=m04,anne=f12,marilla=f07   (the scene with those bank voices: 5-cast-readers)
+# Fantasy reading for the next round (LibriVox, public domain - a model trained on it may be sold):
+#   ... -Stage fantasy                       (downloads only the chosen lines, ~30 h of speech, into fantasy\;
+#                                             no training, the graphics card is left alone)
 # Qwen3-TTS listening test (E:\Balaur\lyra-training\qwen-test): Lyra (lyra-r3) and Qwen3-TTS 1.7B read the same texts:
 #   ... -Stage qwen                          (first run downloads Qwen's models, ~9 GB, and builds its own image)
 # Everything goes to E:\Balaur\lyra-training. OmniVoice (Lyra's reading) is stopped while this runs and started again after.
@@ -31,7 +34,7 @@
 # No positional parameters: a stray word (the 1500 of -Blend 1000 1500) must not become -Dir
 [CmdletBinding(PositionalBinding = $false)]
 param(
-  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen')][string]$Stage = 'trial',
+  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen', 'fantasy')][string]$Stage = 'trial',
   [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
   [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
   [int]$Checkpoint = 0,
@@ -95,6 +98,14 @@ if ($Stage -eq 'qwen') {
   Step 'Building the Qwen3-TTS image (the first build downloads a few GB)'
   docker build -f (Join-Path $src 'balaur\qwen.Dockerfile') -t $QwenImage $src
   if ($LASTEXITCODE -ne 0) { Stop-With 'Building the Qwen image failed - send Claude the lines above.' }
+}
+
+if ($Stage -eq 'fantasy') {
+  Step 'Running: fantasy (download only)'
+  docker run --rm --name balaur-lyra-run -v "${Dir}:/work" $Image bash balaur/train.sh fantasy
+  if ($LASTEXITCODE -ne 0) { Stop-With 'The download stopped with an error - run it again (finished lines are kept) or send Claude the last 30 lines above.' }
+  Write-Host "`nFantasy lines are in $Dir\fantasy (wav\ + train.jsonl/dev.jsonl). Nothing trained yet." -ForegroundColor Green
+  exit 0
 }
 
 Step 'Graphics card'
