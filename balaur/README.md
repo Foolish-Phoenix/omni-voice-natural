@@ -79,3 +79,18 @@ semitones up and come back down.
 | `-Stage blend3`, `guide3`, `merge3` | as blend2, guide2 (default 1.25 and 1.5) and merge2, on round 3's checkpoints | minutes |
 
 If the selection changes, delete `data3\tokens` before running round3 again (tokens are kept once made).
+
+## Qwen3-TTS listening test (2026-12-21)
+
+Qwen3-TTS (Apache 2.0, so a voice built on it could be sold) against Lyra, on the same texts: the Anne of Green
+Gables scene and the first three private passages (else the public ones), each paragraph read whole.
+
+    powershell -ExecutionPolicy Bypass -File setup-training.ps1 -Stage qwen
+
+Runs Lyra's side in the training image (`balaur.qwen_lyra`: her clip as `lyra-clip.wav` + `.txt`, and
+`0-lyra-r3/`), then Qwen in its own image (`balaur/qwen.Dockerfile` – qwen-tts needs transformers 4.57;
+`balaur.qwen_test`): `1-qwen-clone` (Base 1.7B cloning Lyra – listening only, her clip is non-commercial),
+`2-qwen-designed` (VoiceDesign 1.7B from a description, no real person), `3-qwen-designed-clone` (Base cloning that
+designed voice – how a sellable narrator would be made). One model on the card at a time. `summary.txt` gives length
+and words per minute. First run downloads ~9 GB of Qwen models into `E:\Balaur\lyra-training\hf`. Checked on CPU in
+the cloud: all three read the scene's first paragraph word for word, at 200–214 words per minute (Lyra ~182).

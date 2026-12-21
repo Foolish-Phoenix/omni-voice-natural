@@ -24,12 +24,14 @@
 #   ... -Stage voices                        (the merged lyra-r3; -Name for another merged model)
 #   ... -Stage voicebank                     (15 men and 15 women for characters: voicebank\samples, voicebank.json)
 #   ... -Stage voices -Cast matthew=m04,anne=f12,marilla=f07   (the scene with those bank voices: 5-cast-readers)
+# Qwen3-TTS listening test (E:\Balaur\lyra-training\qwen-test): Lyra (lyra-r3) and Qwen3-TTS 1.7B read the same texts:
+#   ... -Stage qwen                          (first run downloads Qwen's models, ~9 GB, and builds its own image)
 # Everything goes to E:\Balaur\lyra-training. OmniVoice (Lyra's reading) is stopped while this runs and started again after.
 
 # No positional parameters: a stray word (the 1500 of -Blend 1000 1500) must not become -Dir
 [CmdletBinding(PositionalBinding = $false)]
 param(
-  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank')][string]$Stage = 'trial',
+  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen')][string]$Stage = 'trial',
   [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
   [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
   [int]$Checkpoint = 0,
@@ -49,7 +51,7 @@ $Image = 'balaur-lyra-training'
 $Zip = "https://codeload.github.com/Foolish-Phoenix/omni-voice-natural/zip/refs/heads/$Branch"
 # 8 GB card; Windows and a browser may hold 0.5-1.2 GB of it when it also drives the monitor.
 # Training needs about 6.5 GB; the voice stages only read with the model (about 3 GB).
-$NeedMiB = if ($Stage -in 'voices', 'voicebank') { 4000 } else { 6500 }
+$NeedMiB = if ($Stage -eq 'qwen') { 5000 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } else { 6500 }
 
 function Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 function Stop-With([string]$Text) { Write-Host "`n$Text" -ForegroundColor Yellow; exit 1 }
@@ -67,7 +69,7 @@ $adapter = if ($pair.Count -ne 2) { "$Checkpoint" } elseif ($Share -eq 50) { "bl
 if ($Stage -in 'guide2', 'guide3' -and $Checkpoint -le 0 -and $pair.Count -ne 1) { Stop-With 'Name one reading, e.g. -Checkpoint 1500 or -Blend blend-1000-1500-10' }
 $guided = if ($pair.Count -eq 1) { $pair[0] } else { "$Checkpoint" }
 if ($Stage -eq 'guide3' -and -not $PSBoundParameters.ContainsKey('Guidance')) { $Guidance = '1.25,1.5' }
-if ($Stage -in 'voices', 'voicebank' -and -not $PSBoundParameters.ContainsKey('Name')) { $Name = 'lyra-r3' }
+if ($Stage -in 'voices', 'voicebank', 'qwen' -and -not $PSBoundParameters.ContainsKey('Name')) { $Name = 'lyra-r3' }
 if ($Stage -in 'merge', 'merge2', 'merge3' -and $Checkpoint -le 0 -and $pair.Count -eq 0) { Stop-With 'Merge needs -Checkpoint <step>, e.g. -Checkpoint 2500 (from judge\report.md).' }
 
 Step 'Docker'
@@ -88,6 +90,12 @@ Remove-Item -Recurse -Force (Join-Path $Dir 'unzip'), $zipFile
 Step 'Building the training image (the first build downloads a few GB)'
 docker build -f (Join-Path $src 'balaur\Dockerfile') -t $Image $src
 if ($LASTEXITCODE -ne 0) { Stop-With 'Building the image failed - send Claude the lines above.' }
+$QwenImage = 'balaur-qwen-test'
+if ($Stage -eq 'qwen') {
+  Step 'Building the Qwen3-TTS image (the first build downloads a few GB)'
+  docker build -f (Join-Path $src 'balaur\qwen.Dockerfile') -t $QwenImage $src
+  if ($LASTEXITCODE -ne 0) { Stop-With 'Building the Qwen image failed - send Claude the lines above.' }
+}
 
 Step 'Graphics card'
 # Lyra's reading and training do not fit on the card together. Remember whether it was running, so it is only
@@ -111,13 +119,18 @@ $downloaded = Join-Path $env:USERPROFILE 'Downloads\passages-private.txt'
 if (-not (Test-Path $private) -and (Test-Path $downloaded)) { Copy-Item $downloaded $private; Write-Host 'Private passages copied.' }
 
 # A plain string array: a switch block unrolls arrays, and splatting a lone string passed nothing to train.sh
-[string[]]$runArgs = if ($Stage -eq 'merge') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -in 'merge2', 'merge3') { $Stage, $Name, $adapter } elseif ($Stage -in 'guide2', 'guide3') { $Stage, $guided, $Guidance } elseif ($Stage -in 'blend2', 'blend3') { $Stage, $pair[0], $pair[1], "$Share" } elseif ($Stage -eq 'voices' -and $Cast) { $Stage, $Name, ($Cast -replace ' ', '') } elseif ($Stage -in 'voices', 'voicebank') { $Stage, $Name } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
+[string[]]$runArgs = if ($Stage -eq 'merge') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -in 'merge2', 'merge3') { $Stage, $Name, $adapter } elseif ($Stage -in 'guide2', 'guide3') { $Stage, $guided, $Guidance } elseif ($Stage -in 'blend2', 'blend3') { $Stage, $pair[0], $pair[1], "$Share" } elseif ($Stage -eq 'voices' -and $Cast) { $Stage, $Name, ($Cast -replace ' ', '') } elseif ($Stage -in 'voices', 'voicebank') { $Stage, $Name } elseif ($Stage -eq 'qwen') { 'qwen-lyra', $Name } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
 Step "Running: $($runArgs -join ' ')"
 $code = 1
 try {
   # --name: Ctrl+C here stops the training container too (docker stop below)
   docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${Voices}:/voices:ro" $Image bash balaur/train.sh $runArgs
   $code = $LASTEXITCODE
+  if ($Stage -eq 'qwen' -and $code -eq 0) {
+    Step 'Running: Qwen3-TTS reads the same texts'
+    docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" $QwenImage python -m balaur.qwen_test --out /work/qwen-test
+    $code = $LASTEXITCODE
+  }
 } finally {
   docker stop balaur-lyra-run *> $null
   Restore-Reading
@@ -139,6 +152,7 @@ switch ($Stage) {
   'guide3' { Write-Host "`nDone. Listen to the guidance folders for $guided in $Dir\judge3 and read report.md." -ForegroundColor Green }
   'merge3' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo); the books read at guidance 1.5 unless BOOK_OMNIVOICE_GUIDANCE says otherwise." -ForegroundColor Green }
   'voices' { Write-Host "`nDone. Listen to the files in $Dir\voices-test." -ForegroundColor Green }
+  'qwen' { Write-Host "`nDone. Listen in $Dir\qwen-test: 0-$Name (Lyra now), 1-qwen-clone, 2-qwen-designed, 3-qwen-designed-clone - the same file names in each; summary.txt has lengths and pace." -ForegroundColor Green }
   'voicebank' { Write-Host "`nDone. Listen to $Dir\voicebank\samples; add your own words to each voice's notes in voicebank.json." -ForegroundColor Green }
   'merge2' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo)." -ForegroundColor Green }
 }

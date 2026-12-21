@@ -194,7 +194,7 @@ def test_pc_script_offers_the_voices_stage():
     with open(ps1, encoding="utf-8") as fh:
         text = fh.read()
     assert "'voices'" in text[text.index("[ValidateSet("):text.index("[string]$Stage")]
-    assert "$Stage -in 'voices', 'voicebank' -and -not $PSBoundParameters.ContainsKey('Name')" in text
+    assert "$Stage -in 'voices', 'voicebank', 'qwen' -and -not $PSBoundParameters.ContainsKey('Name')" in text
     assert "elseif ($Stage -in 'voices', 'voicebank') { $Stage, $Name }" in text
 
 
@@ -213,7 +213,7 @@ def test_pc_script_offers_the_voicebank_stage():
     with open(ps1, encoding="utf-8") as fh:
         text = fh.read()
     assert "'voicebank'" in text[text.index("[ValidateSet("):text.index("[string]$Stage")]
-    assert "$Stage -in 'voices', 'voicebank' -and -not $PSBoundParameters.ContainsKey('Name')" in text
+    assert "$Stage -in 'voices', 'voicebank', 'qwen' -and -not $PSBoundParameters.ContainsKey('Name')" in text
     assert "elseif ($Stage -in 'voices', 'voicebank') { $Stage, $Name }" in text
 
 
@@ -229,5 +229,28 @@ def test_reading_only_stages_need_less_card_memory():
     ps1 = os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1")
     with open(ps1, encoding="utf-8") as fh:
         text = fh.read()
-    assert "$NeedMiB = if ($Stage -in 'voices', 'voicebank') { 4000 } else { 6500 }" in text
+    assert "$NeedMiB = if ($Stage -eq 'qwen') { 5000 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } else { 6500 }" in text
     assert "this stage needs about $NeedMiB MiB" in text
+
+
+def test_qwen_lyra_stage_writes_lyras_side_of_the_listening_test():
+    with open(SCRIPT) as fh:
+        text = fh.read()
+    stage = text[text.index("  qwen-lyra)"):]
+    stage = stage[:stage.index(";;")]
+    assert 'name="${2:-lyra-r3}"' in stage and "balaur.qwen_lyra" in stage
+    assert '--model "$WORK/merged/$name"' in stage and '--out "$WORK/qwen-test"' in stage
+    assert "qwen-lyra [NAME]" in text[text.index("Usage:"):]
+
+
+def test_pc_script_runs_lyra_then_qwen_in_its_own_image():
+    ps1 = os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1")
+    with open(ps1, encoding="utf-8") as fh:
+        text = fh.read()
+    assert "'qwen'" in text[text.index("[ValidateSet("):text.index("[string]$Stage")]
+    assert "elseif ($Stage -eq 'qwen') { 'qwen-lyra', $Name }" in text
+    assert "docker build -f (Join-Path $src 'balaur\\qwen.Dockerfile') -t $QwenImage $src" in text
+    lyra = text.index("bash balaur/train.sh $runArgs")
+    qwen = text.index("$QwenImage python -m balaur.qwen_test --out /work/qwen-test")
+    assert lyra < qwen
+    assert "if ($Stage -eq 'qwen' -and $code -eq 0)" in text
