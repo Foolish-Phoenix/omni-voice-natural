@@ -128,6 +128,6 @@ switch ($Stage) {
   'judge3' { Write-Host "`nDone. Read $Dir\judge3\report.md and listen to the top picks in $Dir\judge3." -ForegroundColor Green }
   'blend3' { Write-Host "`nDone. Listen to $Dir\judge3\$adapter and read $Dir\judge3\report.md." -ForegroundColor Green }
   'guide3' { Write-Host "`nDone. Listen to the guidance folders for $guided in $Dir\judge3 and read report.md." -ForegroundColor Green }
-  'merge3' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo), guidance 1.4." -ForegroundColor Green }
+  'merge3' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo); the books read at guidance 1.5 unless BOOK_OMNIVOICE_GUIDANCE says otherwise." -ForegroundColor Green }
   'merge2' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo)." -ForegroundColor Green }
 }
