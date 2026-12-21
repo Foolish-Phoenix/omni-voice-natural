@@ -1,0 +1,168 @@
+"""StyleTTS 2 route (sellable data, main training without the SLM stage, the separate polishing sweep)."""
+
+import os
+import subprocess
+
+import pytest
+
+from balaur import styletts, styletts_data, styletts_polish, styletts_test, styletts_train
+
+SCRIPT = os.path.join(os.path.dirname(__file__), "..", "..", "balaur", "styletts.sh")
+
+
+def test_curly_quotes_open_after_space_and_close_otherwise():
+    assert styletts.curly_quotes('He said, "Go now." "Fine," she said.') == "He said, “Go now.” “Fine,” she said."
+
+
+def test_curly_quotes_drop_libriheavys_reopening_mark():
+    assert styletts.curly_quotes('yours?" \'"She offered it," said Frankie.') == \
+        "yours?” “She offered it,” said Frankie."
+
+
+def test_sentence_split_keeps_a_closing_quote_with_its_sentence():
+    assert styletts.SENTENCE_END.split("One. “Two?” Three!") == ["One.", "“Two?”", "Three!"]
+
+
+def test_punctuation_stands_alone_in_phonemes():
+    assert " ".join(styletts.PUNCTUATION.sub(r" \1 ", "hˈiː sˈɛd, “ɡˈoʊ.”").split()) == "hˈiː sˈɛd , “ ɡˈoʊ . ”"
+
+
+def test_speaker_from_libritts_and_libriheavy_names():
+    assert styletts_data.speaker_of("4236_8927_000004_000003") == "4236"
+    assert styletts_data.speaker_of("medium__3483__niels_klim__nielsklim_01_14") == "3483"
+    assert styletts_data.speaker_of("ex02_default_0001") == ""
+
+
+def test_expresso_is_never_a_source():
+    assert "expresso" not in styletts_data.SOURCES
+
+
+def test_lines_come_only_from_the_allowed_folders(tmp_path):
+    for folder in ("data", "expresso", "fantasy"):
+        wav = tmp_path / folder / "wav"
+        wav.mkdir(parents=True)
+        (wav / f"1_{folder}.wav").write_bytes(b"x")
+        (wav / f"1_{folder}.txt").write_text("words")
+    names = [n for n, _, _ in styletts_data.lines_in(str(tmp_path))]
+    assert names == ["1_data", "1_fantasy"]
+
+
+def test_keep_drops_too_long_too_short_and_readerless():
+    assert styletts_data.keep(5.0, 120, "100")
+    assert not styletts_data.keep(0.5, 120, "100")
+    assert not styletts_data.keep(25.0, 120, "100")
+    assert not styletts_data.keep(5.0, 450, "100")
+    assert not styletts_data.keep(5.0, 120, "")
+
+
+def test_split_holds_out_every_hundredth_line():
+    rows = [f"r{i:04d}" for i in range(250)]
+    train, val = styletts_data.split(rows)
+    assert val == ["r0000", "r0100", "r0200"]
+    assert len(train) == 247 and not set(val) & set(train)
+
+
+SCRIPT_SOURCE = """
+    save_freq = config.get('save_freq', 2)
+    device = 'cuda'
+    wl = MyDataParallel(wl)
+            iters = iters + 1
+"""
+
+
+def test_patch_adds_step_checkpoints_trial_and_frozen_wavlm():
+    out = styletts_train.patched_script(SCRIPT_SOURCE)
+    assert "save_steps = config.get('save_steps', 0)" in out
+    assert "trial_steps = config.get('trial_steps', 0)" in out
+    assert "for p in wl.wavlm.parameters():" in out
+    assert "os.environ.get('BALAUR_DEVICE', 'cuda')" in out
+    assert out.index("iters = iters + 1") < out.index("step_latest.pth")
+
+
+def test_patch_refuses_a_changed_script():
+    with pytest.raises(SystemExit):
+        styletts_train.patched_script(SCRIPT_SOURCE.replace("iters = iters + 1", "iters += 1"))
+
+
+def test_config_skips_the_slm_stage_and_resumes_with_optimizer():
+    base = {"loss_params": {"diff_epoch": 10, "joint_epoch": 30, "lambda_mel": 5.0}, "model_params": {"x": 1}}
+    fresh = styletts_train.config_for(base, "/d", "/r", 2, "", "/base.pth")
+    assert fresh["loss_params"]["joint_epoch"] > fresh["epochs"]
+    assert fresh["loss_params"]["diff_epoch"] == 0
+    assert fresh["pretrained_model"] == "/base.pth" and fresh["load_only_params"] is True
+    resumed = styletts_train.config_for(base, "/d", "/r", 2, "/r/step_latest.pth", "/base.pth")
+    assert resumed["pretrained_model"] == "/r/step_latest.pth" and resumed["load_only_params"] is False
+    assert base["loss_params"]["joint_epoch"] == 30
+
+
+def test_newest_checkpoint_by_time(tmp_path):
+    older, newer = tmp_path / "epoch_2nd_00000.pth", tmp_path / "step_latest.pth"
+    older.write_bytes(b"x")
+    newer.write_bytes(b"x")
+    os.utime(older, (1, 1))
+    assert styletts_train.newest_checkpoint(str(tmp_path)) == str(newer)
+    assert styletts_train.newest_checkpoint(str(tmp_path / "none")) == ""
+
+
+def test_trial_takes_the_longest_lines(tmp_path):
+    src, dst = tmp_path / "train.txt", tmp_path / "trial.txt"
+    src.write_text("a.wav|ab|1\nb.wav|abcdef|1\nc.wav|abc|2\n")
+    styletts_train.longest_lines(str(src), str(dst), count=2)
+    assert dst.read_text().splitlines() == ["b.wav|abcdef|1", "c.wav|abc|2"]
+
+
+def test_polish_picks_mostly_quoted_lines():
+    rows = [f"{i}.wav|“ q|1" for i in range(10)] + [f"p{i}.wav|plain|1" for i in range(10)]
+    chosen = styletts_polish.pick_lines(rows, count=10, quoted_share=0.6)
+    assert len(chosen) == 10
+    assert sum("“" in r for r in chosen) == 6
+
+
+def test_polish_fills_up_with_quotes_when_plain_lines_run_out():
+    rows = [f"{i}.wav|“ q|1" for i in range(10)] + ["p.wav|plain|1"]
+    assert len(styletts_polish.pick_lines(rows, count=8, quoted_share=0.5)) == 8
+
+
+def test_alignment_from_durations():
+    attn = styletts_polish.durations_to_attention([2, 1, 3])
+    assert attn.shape == (3, 6)
+    assert attn.sum(dim=1).tolist() == [2, 1, 3]
+    assert attn[1].tolist() == [0, 0, 1, 0, 0, 0]
+
+
+def test_slm_gradients_shrink_only_past_the_threshold():
+    assert styletts_polish.scaled_gradients(2.0) == 1.0
+    assert styletts_polish.scaled_gradients(10.0) == pytest.approx(0.1)
+
+
+def test_listening_folders_name_the_model(tmp_path):
+    clips = tmp_path / "voicebank" / "clips"
+    clips.mkdir(parents=True)
+    (clips / "f12.wav").write_bytes(b"x")
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "designed-voice.wav").write_bytes(b"x")
+    label = styletts_test.label_of("/w/styletts/polish/polish_02000.pth")
+    assert [f for f, _ in styletts_test.variants(str(out), str(tmp_path), label)] == \
+        ["4-styletts-polish_02000-f12", "5-styletts-polish_02000-designed"]
+    assert styletts_test.label_of("") == "base"
+
+
+def _model_file(name: str, run: str, polish: str) -> subprocess.CompletedProcess:
+    cmd = (f'RUN="{run}"; POLISH="{polish}"; source <(sed -n "/^trained()/,/^}}/p;/^model_file()/,/^}}/p" '
+           f'"{SCRIPT}"); model_file "{name}"')
+    return subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+
+
+def test_model_names_in_the_shell_script(tmp_path):
+    run, polish = tmp_path / "run", tmp_path / "polish"
+    run.mkdir()
+    polish.mkdir()
+    (run / "epoch_2nd_00001.pth").write_bytes(b"x")
+    (polish / "polish_00500.pth").write_bytes(b"x")
+    assert _model_file("base", str(run), str(polish)).stdout.strip() == ""
+    assert _model_file("epoch-2", str(run), str(polish)).stdout.strip() == f"{run}/epoch_2nd_00001.pth"
+    assert _model_file("polish-500", str(run), str(polish)).stdout.strip() == f"{polish}/polish_00500.pth"
+    assert _model_file("trained", str(run), str(polish)).stdout.strip() == f"{run}/epoch_2nd_00001.pth"
+    assert _model_file("polished", str(run), str(polish)).stdout.strip() == f"{polish}/polish_00500.pth"
+    assert _model_file("nonsense", str(run), str(polish)).returncode != 0

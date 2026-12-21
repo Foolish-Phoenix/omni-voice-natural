@@ -34,3 +34,10 @@ et al., "Libriheavy: a 50,000 hours ASR corpus with punctuation casing and conte
 mythicinfinity (https://huggingface.co/datasets/mythicinfinity/libriheavy). The recordings are LibriVox readings in
 the **public domain**, so a model trained only on these and the LibriTTS-R lines may be sold (credit as above). Only
 ids, files and row groups are kept here – no text or audio. How they were chosen: `balaur/pick_fantasy.py`.
+
+The StyleTTS 2 route trains on the LibriTTS-R lines and the Libriheavy/LibriVox lines above only. It starts from
+**StyleTTS 2** (Yinghao Aaron Li et al., "StyleTTS 2: Towards Human-Level Text-to-Speech through Style Diffusion and
+Adversarial Training with Large Speech Language Models", NeurIPS 2023; code MIT, https://github.com/yl4579/StyleTTS2).
+Its pre-trained LibriTTS model asks that listeners are told the speech is synthesized unless the voice's owner agreed.
+Text is turned into phonemes with espeak-ng through phonemizer (both GPL-3) while preparing data and reading; they
+are tools, not part of the model. An app would run espeak-ng as a separate program.

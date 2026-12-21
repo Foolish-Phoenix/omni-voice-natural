@@ -117,3 +117,28 @@ no OmniVoice weights needed for the data itself). Lines keep their punctuation a
 | `setup-training.ps1 -Stage fantasy` | downloads only the chosen row groups: 24 kHz WAV + punctuated text + train/dev manifests in `fantasy\`; no training, card untouched | the PC |
 
 Not tokenized yet: the tokens belong to the model that trains on it (OmniVoice or Qwen3-TTS), which is still open.
+
+## StyleTTS 2 on the sellable data (2026-12-21)
+
+For a voice that can be sold (design: `docs/superpowers/specs/2026-12-21-styletts2-sellable-design.md`). Its own image
+(`balaur/styletts.Dockerfile`: StyleTTS 2 at a pinned commit, espeak-ng); everything under `E:\Balaur\lyra-training\styletts`.
+Trained only on round 1, round 2's book dialogue lines and the fantasy set – never Expresso (`balaur/styletts_data.py`).
+
+| Stage | What | Time |
+|---|---|---|
+| `-Stage styletts-test` | the untrained LibriTTS model reads the listening texts with bank voices f12/m07 and Qwen's designed voice, into `qwen-test\4-styletts-base-*` / `5-styletts-base-designed` | minutes |
+| `-Stage styletts-trial` | fetches the fantasy lines if needed, builds the lists, 30 steps on the longest lines; prints the card's memory peak | ~1 h first time (download) |
+| `-Stage styletts` | the main training (2 epochs, a checkpoint every 500 steps, resumes), without the SLM stage | many hours |
+| `-Stage styletts-polish-trial` | polish data from the newest checkpoint (1,500 lines, 60 % quoted), 20 steps; memory peak | ~30 min |
+| `-Stage styletts-polish` | the polishing sweep: 2,000 steps, a checkpoint every 250, resumes | hours |
+| `-Stage styletts-test -Name trained` | (or `polished`, `epoch-1`, `polish-2000`) that model reads the texts | minutes |
+
+The polishing sweep (`balaur/styletts_polish.py`) is the authors' SLM adversarial stage on its own: only PL-BERT, its
+projection, the prosody predictor and the style diffusion learn; the decoder and WavLM are frozen and recomputed in the
+backward pass. The judge compares the model's own reading with the decoder's reading of the real timing, so timing and
+melody are all it can judge; the true durations, pitch and loudness stay as anchors every step.
+
+Out of memory in a trial: `BALAUR_STYLETTS_BATCH` / `BALAUR_STYLETTS_MAX_LEN` / `BALAUR_STYLETTS_MAX_SECONDS` (main) and
+`BALAUR_POLISH_BATCH` / `BALAUR_POLISH_CROP` (sweep): set one in the PowerShell window first
+(`$env:BALAUR_STYLETTS_BATCH = '1'`) and run the stage again – the setup script passes them into the container. A changed training checkpoint needs
+`styletts\polish` deleted before the polish stages (its data is made from that checkpoint).
