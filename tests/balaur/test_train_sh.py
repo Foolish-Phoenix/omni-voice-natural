@@ -183,7 +183,7 @@ def test_voices_stage_reads_the_scene_with_a_merged_model():
     stage = text[text.index("  voices)"):]
     stage = stage[:stage.index(";;")]
     assert 'name="${2:-lyra-r3}"' in stage and "balaur.voices_test" in stage
-    assert '--model "$WORK/merged/$name"' in stage and '--out "$WORK/voices-test"' in stage
+    assert '--model "$WORK/merged/$name"' in stage and '--data "$DATA"' in stage and '--out "$WORK/voices-test"' in stage
     usage = text[text.index("Usage:"):]
     assert "voices [NAME]" in usage
 

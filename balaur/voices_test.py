@@ -1,13 +1,17 @@
-"""Character voices test: Lyra reads one dialogue scene five ways, so the user can hear which way of
+"""Character voices test: Lyra reads one dialogue scene several ways, so the user can hear which way of
 "putting on" a voice for each character sounds most like a real audiobook narrator.
 
-    python -m balaur.voices_test --model /work/merged/lyra-r3 --voices /voices --out /work/voices-test
+    python -m balaur.voices_test --model /work/merged/lyra-r3 --voices /voices --data /work/data --out /work/voices-test
 
-  1-plain        each paragraph whole, as the books are read now
-  2-pitch        quotes on their own; each character's quotes shifted in pitch (formants kept) and pace
-  3-acted        quotes on their own; OmniVoice told who speaks (e.g. "male, elderly, low pitch"), Lyra's clip kept
-  4-acted-pitch  3 plus half of 2's pitch shift, to keep each character steady
-  5-cast         each character a voice of their own (made once from the description), Lyra narrates
+  1-plain            each paragraph whole, as the books are read now
+  2-pitch            quotes on their own; each character's quotes shifted in pitch (formants kept) and pace
+  3-acted            quotes on their own; OmniVoice told who speaks (e.g. "male, elderly, low pitch"), Lyra's clip kept
+  4-acted-pitch      3 plus half of 2's pitch shift, to keep each character steady
+  5-cast-readers     each character a real reader's voice (a LibriTTS-R clip from round 1's data), Lyra narrates
+  6-acted-strong     3 with stronger descriptions ("very low pitch", "very high pitch")
+  7-acted-strong-g2  6 with guidance 2.0 on the character lines, pushing harder towards the description
+
+A file already there is kept, so a rerun only reads what is new (delete a file to read it again).
 
 The scene is from Anne of Green Gables (L. M. Montgomery, 1908, public domain), shortened.
 """
@@ -32,9 +36,12 @@ QUIET_DB = -45.0          # trim: frames below this at a piece's edges are silen
 FRAME_S = 0.02
 MARGIN_S = 0.03
 HALF = 0.5                # 4-acted-pitch: share of 2's shift
-CAST_LINE = "This is how I sound when I tell you something plainly, and when I ask you a question."
+STRONG_GUIDANCE = 2.0     # 7-acted-strong-g2: guidance on the character lines
+CLIP_S = 9.0              # 5-cast-readers: a reader's clip, as close to this as there is
+CLIP_RANGE_S = (5.0, 14.0)
+MARILLA_RANK = 1          # 5-cast-readers: Marilla is the second-lowest woman (the lowest can sound like a man)
 NARRATOR = "lyra"
-VARIANTS = ("plain", "pitch", "acted", "acted-pitch", "cast")
+VARIANTS = ("plain", "pitch", "acted", "acted-pitch", "cast-readers", "acted-strong", "acted-strong-g2")
 
 # a piece ends its sentence: . ! ? or … , maybe followed by a closing quote. Example: 'he said shyly.' 'Gables?"'
 CLOSES = re.compile(r"[.!?…][\"”’]?$")
@@ -46,12 +53,13 @@ class Part(NamedTuple):
     describe: str        # OmniVoice's voice description: only words it knows
     semitones: float     # 2-pitch: shift of Lyra's take
     tempo: float         # 2-pitch: pace (1.0 = as read)
+    strong: str          # 6/7: the description pushed further
 
 
 CAST = {
-    "anne": Part("female, child, high pitch", 2.5, 1.07),
-    "matthew": Part("male, elderly, low pitch", -3.0, 0.93),
-    "marilla": Part("female, middle-aged, low pitch", -1.5, 1.0),
+    "anne": Part("female, child, high pitch", 2.5, 1.07, "female, child, very high pitch"),
+    "matthew": Part("male, elderly, low pitch", -3.0, 0.93, "male, elderly, very low pitch"),
+    "marilla": Part("female, middle-aged, low pitch", -1.5, 1.0, "female, middle-aged, very low pitch"),
 }
 
 SCENE = [
@@ -87,6 +95,7 @@ class Job(NamedTuple):
     tempo: float
     seed: int
     gap: float                # silence after this piece
+    guidance: Optional[float] = None  # None = the run's guidance
 
 
 def _gap(lines: list, i: int) -> float:
@@ -101,13 +110,15 @@ def _line(variant: str, speaker: str, text: str, seed: int, gap: float) -> Job:
     if part is None:
         return Job(text, speaker, None, True, 0, 1.0, seed, gap)
     shapes = {
-        "pitch": (None, True, part.semitones, part.tempo),
-        "acted": (part.describe, True, 0, 1.0),
-        "acted-pitch": (part.describe, True, part.semitones * HALF, 1.0),
-        "cast": (None, False, 0, 1.0),
+        "pitch": (None, True, part.semitones, part.tempo, None),
+        "acted": (part.describe, True, 0, 1.0, None),
+        "acted-pitch": (part.describe, True, part.semitones * HALF, 1.0, None),
+        "cast-readers": (None, False, 0, 1.0, None),
+        "acted-strong": (part.strong, True, 0, 1.0, None),
+        "acted-strong-g2": (part.strong, True, 0, 1.0, STRONG_GUIDANCE),
     }
-    describe, clip, semitones, tempo = shapes[variant]
-    return Job(text, speaker, describe, clip, semitones, tempo, seed, gap)
+    describe, clip, semitones, tempo, guidance = shapes[variant]
+    return Job(text, speaker, describe, clip, semitones, tempo, seed, gap, guidance)
 
 
 def jobs(variant: str) -> list:
@@ -164,15 +175,53 @@ def join(pieces: list, rate: int) -> np.ndarray:
                            for a, g in pieces]).astype(np.float32)
 
 
-def _cast_voices(model, config):
-    """5-cast: each character's voice, made once from the description and kept as a clip."""
-    import torch
+def pick_readers(rows: list, available: set) -> dict:
+    """Round 1's readers (readers.tsv rows) with clips on the PC -> character: speaker id.
+    Matthew the lowest man, Anne the highest woman, Marilla the second-lowest woman."""
+    def by_pitch(gender: str) -> list:
+        found = [r for r in rows if r["gender"] == gender and r["speaker_id"] in available]
+        return [r["speaker_id"] for r in sorted(found, key=lambda r: float(r["pitch_hz"]))]
 
+    men, women = by_pitch("m"), by_pitch("f")
+    return {"matthew": men[0], "anne": women[-1], "marilla": women[min(MARILLA_RANK, len(women) - 2)]}
+
+
+def pick_clip(lengths: dict) -> Optional[str]:
+    """The recording (id: seconds) closest to CLIP_S within CLIP_RANGE_S, or None."""
+    low, high = CLIP_RANGE_S
+    fits = [(abs(s - CLIP_S), uid) for uid, s in lengths.items() if low <= s <= high]
+    return min(fits)[1] if fits else None
+
+
+def todo(existing: list) -> list:
+    """(number, variant) still to read: a file already there is kept."""
+    return [(n, v) for n, v in enumerate(VARIANTS, 1) if f"{n}-{v}.wav" not in existing]
+
+
+def _reader_voices(model, data: str, here: str) -> dict:
+    """5-cast-readers: each character's voice from one of round 1's readers."""
+    import csv
+
+    import soundfile as sf
+
+    wav_dir = os.path.join(data, "wav")
+    clips = {}
+    for name in os.listdir(wav_dir):
+        if name.endswith(".wav"):
+            clips.setdefault(name.split("_")[0], []).append(name[:-len(".wav")])
+    with open(os.path.join(here, "selection", "readers.tsv")) as fh:
+        rows = list(csv.DictReader(fh, delimiter="\t"))
     voices = {}
-    for n, (name, part) in enumerate(CAST.items()):
-        torch.manual_seed(SEED + n)
-        audio = model.generate(text=CAST_LINE, instruct=part.describe, generation_config=config)[0]
-        voices[name] = model.create_voice_clone_prompt(ref_audio=(audio, model.sampling_rate), ref_text=CAST_LINE)
+    for character, speaker in pick_readers(rows, set(clips)).items():
+        lengths = {u: sf.info(os.path.join(wav_dir, u + ".wav")).duration for u in clips[speaker]}
+        uid = pick_clip(lengths)
+        if uid is None:
+            raise SystemExit(f"No clip of 5-14 s for reader {speaker} ({character})")
+        with open(os.path.join(wav_dir, uid + ".txt")) as fh:
+            text = fh.read().strip()
+        voices[character] = model.create_voice_clone_prompt(ref_audio=os.path.join(wav_dir, uid + ".wav"),
+                                                            ref_text=text)
+        print(f"{character}: LibriTTS-R reader {speaker}, clip {uid} ({lengths[uid]:.1f} s)", flush=True)
     return voices
 
 
@@ -192,6 +241,7 @@ def _render() -> None:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--model", required=True, help="a merged model folder, e.g. /work/merged/lyra-r3")
     ap.add_argument("--voices", default="/voices")
+    ap.add_argument("--data", default="/work/data", help="round 1's recordings (data/wav), for 5-cast-readers")
     ap.add_argument("--out", default="/work/voices-test")
     ap.add_argument("--guidance", type=float, default=GUIDANCE)
     ap.add_argument("--device", default="cuda:0", help="cpu for a slow check without a graphics card")
@@ -201,15 +251,19 @@ def _render() -> None:
     model = OmniVoice.from_pretrained(args.model, device_map=args.device,
                                       dtype=torch.float32 if args.device == "cpu" else torch.float16)
     lyra = VoiceClonePrompt.load(os.path.join(args.voices, "lyra-ov.pt"))
-    config = OmniVoiceGenerationConfig(guidance_scale=args.guidance, denoise=DENOISE)
-    cast = _cast_voices(model, config)
+    configs = {g: OmniVoiceGenerationConfig(guidance_scale=g, denoise=DENOISE)
+               for g in (args.guidance, STRONG_GUIDANCE)}
+    work = todo(os.listdir(args.out))
+    readers = any(v == "cast-readers" for _, v in work)
+    cast = _reader_voices(model, args.data, os.path.dirname(__file__)) if readers else {}
     rate = model.sampling_rate
     with tempfile.TemporaryDirectory() as scratch:
-        for n, variant in enumerate(VARIANTS, 1):
+        for n, variant in work:
             pieces = []
             for job in jobs(variant):
                 torch.manual_seed(job.seed)
                 prompt = lyra if job.clip else cast[job.speaker]
+                config = configs[job.guidance or args.guidance]
                 audio = model.generate(text=job.text, voice_clone_prompt=prompt, instruct=job.describe,
                                        generation_config=config)[0]
                 audio = trim(np.asarray(audio, dtype=np.float32).squeeze(), rate)

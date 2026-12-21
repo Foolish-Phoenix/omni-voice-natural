@@ -197,7 +197,7 @@ case "${1:-help}" in
       --output_dir "$WORK/merged/$name" ;;
   voices)
     name="${2:-lyra-r3}"
-    python -m balaur.voices_test --model "$WORK/merged/$name" --voices /voices --out "$WORK/voices-test" ;;
+    python -m balaur.voices_test --model "$WORK/merged/$name" --voices /voices --data "$DATA" --out "$WORK/voices-test" ;;
   *) echo "Got: '${*}'"
      echo "Usage: train.sh fetch | tokenize | trial | train | judge | merge NAME STEP | round2 | judge2 | blend2 STEP|BLEND STEP|BLEND [PCT] | guide2 STEP|BLEND [G,G] | merge2 NAME STEP|BLEND | round3 | judge3 | blend3 … | guide3 … | merge3 NAME STEP|BLEND | voices [NAME]"
      exit 2 ;;

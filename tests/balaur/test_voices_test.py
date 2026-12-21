@@ -13,8 +13,9 @@ RATE = 24000
 
 def test_every_character_description_is_one_omnivoice_knows():
     for name, part in vt.CAST.items():
-        items = [i.strip() for i in part.describe.split(",")]
-        assert all(i in _INSTRUCT_VALID_EN for i in items), name
+        for describe in (part.describe, part.strong):
+            items = [i.strip() for i in describe.split(",")]
+            assert all(i in _INSTRUCT_VALID_EN for i in items), name
 
 
 def test_plain_reads_each_paragraph_whole_in_lyras_voice():
@@ -46,7 +47,7 @@ def test_acted_pitch_adds_half_the_shift():
 
 
 def test_cast_voices_characters_without_lyras_clip():
-    jobs = vt.jobs("cast")
+    jobs = vt.jobs("cast-readers")
     marilla = [j for j in jobs if j.text == '"Where is the boy?"'][0]
     narration = [j for j in jobs if j.text == "she exclaimed."][0]
     assert (marilla.clip, narration.clip) == (False, True)
@@ -100,3 +101,43 @@ def test_join_puts_the_gaps_between_pieces():
     one = np.ones(100, dtype=np.float32)
     joined = vt.join([(one, 0.01), (one, 0.02)], 1000)
     assert len(joined) == 100 + 10 + 100 + 20
+
+
+def test_acted_strong_pushes_the_description():
+    matthew = [j for j in vt.jobs("acted-strong") if j.text == '"There was only her."'][0]
+    tag = [j for j in vt.jobs("acted-strong") if j.text == "he said shyly."][0]
+    assert (matthew.describe, matthew.guidance) == ("male, elderly, very low pitch", None)
+    assert (tag.describe, tag.guidance) == (None, None)
+
+
+def test_acted_strong_g2_raises_guidance_on_character_lines_only():
+    jobs = vt.jobs("acted-strong-g2")
+    anne = [j for j in jobs if j.text == '"Oh, I can carry it,"'][0]
+    tag = [j for j in jobs if j.text == "the child responded cheerfully."][0]
+    assert (anne.describe, anne.guidance, tag.guidance) == ("female, child, very high pitch", 2.0, None)
+
+
+READERS = [
+    {"speaker_id": "11", "gender": "m", "pitch_hz": "130"},
+    {"speaker_id": "12", "gender": "m", "pitch_hz": "98"},
+    {"speaker_id": "13", "gender": "m", "pitch_hz": "92"},   # no clips on the PC
+    {"speaker_id": "21", "gender": "f", "pitch_hz": "160"},
+    {"speaker_id": "22", "gender": "f", "pitch_hz": "175"},
+    {"speaker_id": "23", "gender": "f", "pitch_hz": "190"},
+    {"speaker_id": "24", "gender": "f", "pitch_hz": "230"},
+]
+
+
+def test_readers_lowest_man_highest_woman_and_a_lower_woman():
+    picked = vt.pick_readers(READERS, {"11", "12", "21", "22", "23", "24"})
+    assert picked == {"matthew": "12", "anne": "24", "marilla": "22"}
+
+
+def test_clip_closest_to_nine_seconds_within_bounds():
+    lengths = {"a": 3.0, "b": 7.5, "c": 10.0, "d": 20.0}
+    assert vt.pick_clip(lengths) == "c"
+    assert vt.pick_clip({"a": 3.0, "d": 20.0}) is None
+
+
+def test_existing_files_are_kept():
+    assert vt.todo(["1-plain.wav", "5-cast.wav"]) == [(n, v) for n, v in enumerate(vt.VARIANTS, 1) if n != 1]
