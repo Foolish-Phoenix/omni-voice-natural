@@ -107,7 +107,9 @@ no OmniVoice weights needed for the data itself). Lines keep their punctuation a
   speech tag ("…," she said) and at commas, how even the pauses are, pitch rise. Kept: 140–185 wpm; ranked by tight
   phrases, a tag pause near 0.25 s, commas near 0.32 s, even pauses, moderate pitch.
 - Lines: quotes first (split by a tag, then tagged, lead-in, other quotes), then narration with phrase marks, at most
-  30 min per reader, about 30 h, each gender at least 40 %.
+  30 min per reader, about 30 h, each gender at least 40 %. Result: 45 of 87 measured readers, 5,735 lines,
+  21.3 h (18.9 h quoted lines, 3.4 h dark, 45 % men) – fewer than 30 h because only 45 readers passed the pace
+  filter and each gives at most 30 min.
 
 | Step | What | Where |
 |---|---|---|
