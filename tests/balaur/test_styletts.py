@@ -179,6 +179,8 @@ def test_listening_folders_name_the_model(tmp_path):
     assert [f for f, _ in styletts_test.variants(str(out), str(tmp_path), label)] == \
         ["4-styletts-polish_02000-f12", "5-styletts-polish_02000-designed"]
     assert styletts_test.label_of("") == "base"
+    assert styletts_test.label_of("/w/styletts/run/step_latest.pth", 1500) == "step-01500"
+    assert styletts_test.saved_step("/w/styletts/run/epoch_2nd_00000.pth") == 0
 
 
 def test_listening_folders_include_every_narrator_candidate(tmp_path):

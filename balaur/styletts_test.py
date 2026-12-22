@@ -25,9 +25,25 @@ BANK_VOICES = ("f12", "m07")
 SEED = 1234
 
 
-def label_of(checkpoint: str) -> str:
-    """base for the LibriTTS model, else the checkpoint's name (epoch_2nd_00001, polish_02000)."""
-    return os.path.splitext(os.path.basename(checkpoint))[0] if checkpoint else "base"
+def label_of(checkpoint: str, step: int = 0) -> str:
+    """base for the LibriTTS model, else the checkpoint's name (epoch_2nd_00001, polish_02000); the running training's
+    step_latest.pth is named by its step (step-01500), so a later check does not keep the earlier readings."""
+    if not checkpoint:
+        return "base"
+    name = os.path.splitext(os.path.basename(checkpoint))[0]
+    return f"step-{step:05d}" if name == "step_latest" and step else name
+
+
+def saved_step(checkpoint: str) -> int:
+    """The step a running training's checkpoint was saved at (0 for anything else)."""
+    if os.path.basename(checkpoint) != "step_latest.pth":
+        return 0
+    import torch
+
+    from balaur import styletts
+
+    with styletts._trusted_load():
+        return int(torch.load(checkpoint, map_location="cpu").get("iters", 0))
 
 
 def variants(out: str, work: str, label: str = "base", bank: tuple = BANK_VOICES) -> list:
@@ -55,7 +71,8 @@ def main() -> None:
 
     here = os.path.dirname(os.path.abspath(__file__))
     readings = listening.readings(args.work, here)
-    voices = variants(args.out, args.work, label_of(args.checkpoint))
+    label = label_of(args.checkpoint, saved_step(args.checkpoint)) if args.checkpoint else "base"
+    voices = variants(args.out, args.work, label)
     if not voices:
         raise SystemExit("No voice clips found (voicebank\\clips, qwen-test\\designed-voice.wav or narrators\\*\\voice.wav).")
     reader = styletts.Reader(checkpoint=args.checkpoint or None, device=args.device)
@@ -76,7 +93,7 @@ def main() -> None:
                 sf.write(path, audio, rate)
                 print(f"Read: {folder}/{name}", flush=True)
             summary.append(listening.summary_line(f"{folder}/{name}", paragraphs, np.asarray(audio), rate))
-    with open(os.path.join(args.out, f"summary-styletts-{label_of(args.checkpoint)}.txt"), "w") as fh:
+    with open(os.path.join(args.out, f"summary-styletts-{label}.txt"), "w") as fh:
         fh.write("\n".join(summary) + "\n")
     print("\n".join(summary), flush=True)
     print(f"Done - listen in {args.out}", flush=True)
