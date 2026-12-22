@@ -125,7 +125,8 @@ if ($Stage -eq 'previews-setup') {
     Step 'Google sign-in: a browser opens - sign in and allow it (it only sees the files it uploads)'
     # Your own Google sign-in app, if rclone's shared one is at its limit: set both in this window first
     [string[]]$own = if ($env:BALAUR_DRIVE_CLIENT_ID -and $env:BALAUR_DRIVE_CLIENT_SECRET) { "client_id=$env:BALAUR_DRIVE_CLIENT_ID", "client_secret=$env:BALAUR_DRIVE_CLIENT_SECRET" } else { @() }
-    & $Rclone config create balaur-previews drive scope=drive.file @own --config $RcloneConf
+    # Its sign-in messages (and the link) come on stderr; the settings it prints after hold the token: not shown
+    & $Rclone config create balaur-previews drive scope=drive.file @own --config $RcloneConf | Out-Null
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $RcloneConf)) { Stop-With 'The Google sign-in did not finish - run this again.' }
   }
   Step 'Uploading the preview clips so far'

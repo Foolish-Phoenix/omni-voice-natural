@@ -280,3 +280,4 @@ def test_previews_go_to_drive_from_e():
     assert "Stop-Job $previewJob" in text
     assert "-Pattern '^token = '" in text
     assert "client_id=$env:BALAUR_DRIVE_CLIENT_ID" in text
+    assert "--config $RcloneConf | Out-Null" in text
