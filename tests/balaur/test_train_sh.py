@@ -281,3 +281,15 @@ def test_previews_go_to_drive_from_e():
     assert "-Pattern '^token = '" in text
     assert "client_id=$env:BALAUR_DRIVE_CLIENT_ID" in text
     assert "--config $RcloneConf | Out-Null" in text
+
+
+def test_narrator_clips_on_the_cpu_leave_the_training_alone():
+    ps1 = os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1")
+    with open(ps1, encoding="utf-8") as fh:
+        text = fh.read()
+    assert "--device cpu --clips-only" in text
+    # its own container name: the training's (balaur-lyra-run) is never stopped by it
+    assert "if ($cpuOnly) { docker stop balaur-narrator-cpu *> $null }" in text
+    cpu_run = text[text.index("} elseif ($cpuOnly) {"):text.index("} elseif ($Stage -eq 'narrator') {")]
+    assert "--gpus" not in cpu_run
+    assert "$Remote/narrators" in text

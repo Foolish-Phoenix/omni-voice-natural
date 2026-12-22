@@ -42,7 +42,9 @@
 #                                             clips to Drive, "Balaur training previews", every 2 minutes while its
 #                                             window is open - beside a running training; StyleTTS stages started
 #                                             after the sign-in upload by themselves)
-#   ... -Stage narrator                      (three sultry women, each with a clip and two readings; then
+#   ... -Stage narrator -Cpu                 (only each candidate's ten-second clip, on the processor: fine while a
+#                                             training runs; the clips go to Drive with the previews)
+#   ... -Stage narrator                      (eight sultry women, each with a clip and two readings; then
 #                                             -Stage styletts-test reads with each of them as 6-styletts-*)
 # Everything goes to E:\Balaur\lyra-training. OmniVoice (Lyra's reading) is stopped while this runs and started again after.
 
@@ -62,6 +64,8 @@ param(
   # -Stage voices: voice bank ids per character, e.g. -Cast matthew=m04,anne=f12,marilla=f07
   [ValidatePattern('^[a-z0-9=, ]*$')][string]$Cast = '',
   [string]$Branch = 'main',
+  # -Stage narrator -Cpu: only each candidate's clip, on the processor, beside a running training (no card needed)
+  [switch]$Cpu,
   [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -86,6 +90,11 @@ function Send-Previews {
   if (-not ((Test-Path $Rclone) -and (Test-Path $RcloneConf))) { return }
   $ErrorActionPreference = 'Continue'
   & $Rclone copy (Join-Path $Dir 'qwen-test') $Remote --config $RcloneConf --include $PreviewFilter -q
+  # the narrator candidates too: their clips and readings, and what each was asked to sound like
+  $narrators = Join-Path $Dir 'narrators'
+  if (Test-Path $narrators) {
+    & $Rclone copy $narrators "$Remote/narrators" --config $RcloneConf --include '/*/*.wav' --include '/*/description.txt' -q
+  }
 }
 
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
@@ -183,6 +192,12 @@ if ($Stage -eq 'fantasy') {
   exit 0
 }
 
+$cpuOnly = $Cpu -and $Stage -eq 'narrator'
+if ($cpuOnly) {
+  # Beside a running training: the card is not touched, and Lyra's reading is left as it is
+  $wasReading = $false
+  function Restore-Reading { }
+} else {
 Step 'Graphics card'
 # Lyra's reading and training do not fit on the card together. Remember whether it was running, so it is only
 # started again then (the user sometimes stops it on purpose to use Chatterbox).
@@ -198,6 +213,7 @@ if ($free -lt $NeedMiB) {
   Stop-With "Only $free MiB of the graphics card's memory is free - this stage needs about $NeedMiB MiB. Running containers: $running. Stop the one using the card (Chatterbox: docker stop chatterbox-tts-api-uv-gpu) and close games or other GPU programs, then run this again."
 }
 Write-Host "$free MiB free"
+}
 
 # The private test passages (the user's own book) are never in the repo: take them from Downloads once
 $private = Join-Path $Dir 'passages-private.txt'
@@ -224,6 +240,9 @@ try {
     # Memory settings set in this PowerShell window ($env:BALAUR_STYLETTS_BATCH = '1' etc.) go into the container
     $memory = 'BALAUR_STYLETTS_BATCH', 'BALAUR_STYLETTS_MAX_LEN', 'BALAUR_STYLETTS_MAX_SECONDS', 'BALAUR_POLISH_BATCH', 'BALAUR_POLISH_CROP', 'BALAUR_STYLETTS_LISTEN_EVERY' | ForEach-Object { '-e', $_ }
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g @memory -v "${Dir}:/work" $StyleImage bash balaur/styletts.sh $styleArgs
+  } elseif ($cpuOnly) {
+    # 4 threads, so the training beside it keeps its share of the processor
+    docker run --rm --name balaur-narrator-cpu -e OMP_NUM_THREADS=4 -e MKL_NUM_THREADS=4 -v "${Dir}:/work" $QwenImage python -m balaur.narrator --out /work/narrators --device cpu --clips-only
   } elseif ($Stage -eq 'narrator') {
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" $QwenImage python -m balaur.narrator --out /work/narrators
   } else {
@@ -236,7 +255,7 @@ try {
     $code = $LASTEXITCODE
   }
 } finally {
-  docker stop balaur-lyra-run *> $null
+  if ($cpuOnly) { docker stop balaur-narrator-cpu *> $null } else { docker stop balaur-lyra-run *> $null }
   Restore-Reading
   if ($previewJob) { Stop-Job $previewJob; Remove-Job $previewJob -Force; Send-Previews }
 }

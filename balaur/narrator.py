@@ -34,6 +34,27 @@ CANDIDATES = {
         "A woman in her early thirties with a soft, warm, honeyed low voice and a gentle American accent, telling a "
         "story quietly and sensually as if to one listener late at night; calm, slow and intimate, softly breathy, "
         "not whispering, not theatrical."),
+    # Eight takes on "sultry" (2026-12-22), so the user can choose by ear: deeper or lighter, husky or smooth, accents
+    "sultry-midnight": (
+        "A woman in her forties with a deep, warm alto voice and a neutral American accent, like a late-night radio "
+        "host reading a novel; slow and low, a slight rasp, relaxed pauses between phrases, intimate and assured, "
+        "never theatrical, never whispering."),
+    "sultry-silk": (
+        "A woman in her late twenties with a soft, silky, low voice and a neutral American accent, narrating a "
+        "romance with quiet playfulness held back; smooth, close and unhurried, a hint of a smile, not whispering, "
+        "not bubbly, not theatrical."),
+    "sultry-british": (
+        "A woman in her thirties with a low, warm, velvety voice and a soft southern English accent, reading a "
+        "romance novel aloud slowly and intimately; smooth and composed, gently breathy, unhurried, not whispering, "
+        "not theatrical."),
+    "sultry-dark": (
+        "A woman in her thirties with a dark, rich contralto voice and a neutral American accent, narrating a dark "
+        "fantasy romance; measured and low, a hint of danger and allure, steady and controlled, never whispering, "
+        "never theatrical."),
+    "sultry-whiskey": (
+        "A woman in her late thirties with a warm, husky, low voice and a light Southern American drawl, telling a "
+        "story slowly and seductively; easygoing and smoky, soft breaths between phrases, not whispering, not "
+        "theatrical."),
 }
 # What each candidate says for its clip (written for this): about ten seconds of plain narration
 REFERENCE_LINE = ("The candles had burned low by the time she finally looked up, and the quiet between them felt "
@@ -55,10 +76,12 @@ def main() -> None:
     ap.add_argument("--out", default="/work/narrators")
     ap.add_argument("--work", default="/work")
     ap.add_argument("--device", default="cuda:0", help="cpu for a slow check without a graphics card")
+    ap.add_argument("--clips-only", action="store_true",
+                    help="only each candidate's ten-second clip (quick on the CPU beside a training); readings later")
     args = ap.parse_args()
 
     here = os.path.dirname(os.path.abspath(__file__))
-    readings = listening.readings(args.work, here)[:READINGS]
+    readings = [] if args.clips_only else listening.readings(args.work, here)[:READINGS]
     names = [n for n, _ in readings]
     todo = [(n, folder, text) for n, folder, text in candidates(args.out)
             if missing(args.out, n, names) or not os.path.exists(os.path.join(folder, "voice.wav"))]
