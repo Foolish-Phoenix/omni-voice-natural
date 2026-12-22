@@ -118,7 +118,10 @@ if ($Stage -eq 'previews-setup') {
     Move-Item (Get-ChildItem (Join-Path $Tools 'unzip') -Recurse -Filter rclone.exe | Select-Object -First 1).FullName $Rclone
     Remove-Item -Recurse -Force (Join-Path $Tools 'unzip'), $zip
   }
+  # A sign-in stopped halfway leaves a settings file without a token: start that one again
+  if ((Test-Path $RcloneConf) -and -not (Select-String -Path $RcloneConf -Pattern '^token = ' -Quiet)) { Remove-Item $RcloneConf }
   if (-not (Test-Path $RcloneConf)) {
+    Write-Host 'If no browser opens, copy the http://127.0.0.1:53682/auth link below into a browser on this PC.'
     Step 'Google sign-in: a browser opens - sign in and allow it (it only sees the files it uploads)'
     & $Rclone config create balaur-previews drive scope=drive.file --config $RcloneConf
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $RcloneConf)) { Stop-With 'The Google sign-in did not finish - run this again.' }

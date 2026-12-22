@@ -278,3 +278,4 @@ def test_previews_go_to_drive_from_e():
     assert "$env:TEMP = Join-Path $Tools 'tmp'" in text
     assert "/[456]-styletts-*/*.wav" in text
     assert "Stop-Job $previewJob" in text
+    assert "-Pattern '^token = '" in text
