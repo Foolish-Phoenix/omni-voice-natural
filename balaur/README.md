@@ -147,6 +147,10 @@ Previews on the phone: `-Stage previews-setup` (a second admin window is fine wh
 `E:\Balaur\tools\rclone`, asks for a Google sign-in once (scope `drive.file`: it sees only what it uploads), then copies
 `qwen-test\[456]-styletts-*\*.wav` to the Drive folder "Balaur training previews" every 2 minutes while its window is
 open. StyleTTS stages started after the sign-in upload by themselves.
+If Google says rclone's shared sign-in app "has reached its sign-in rate limit", wait an hour, or use an own app:
+`$env:BALAUR_DRIVE_CLIENT_ID` and `$env:BALAUR_DRIVE_CLIENT_SECRET` (a Desktop OAuth client from Google Cloud, Drive API
+on, you as a test user) in the window before `-Stage previews-setup`. They stay in `E:\Balaur\tools\rclone\rclone.conf`,
+never in the repo.
 
 Listening checks while it trains: every 1,000 steps (`BALAUR_STYLETTS_LISTEN_EVERY`, 0 turns it off) the training
 saves a weights-only copy to `qwen-test\listen\step-NNNNN.pth` and reads passage-1 with it on the CPU (4 threads) beside

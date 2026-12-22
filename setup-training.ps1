@@ -123,7 +123,9 @@ if ($Stage -eq 'previews-setup') {
   if (-not (Test-Path $RcloneConf)) {
     Write-Host 'If no browser opens, copy the http://127.0.0.1:53682/auth link below into a browser on this PC.'
     Step 'Google sign-in: a browser opens - sign in and allow it (it only sees the files it uploads)'
-    & $Rclone config create balaur-previews drive scope=drive.file --config $RcloneConf
+    # Your own Google sign-in app, if rclone's shared one is at its limit: set both in this window first
+    [string[]]$own = if ($env:BALAUR_DRIVE_CLIENT_ID -and $env:BALAUR_DRIVE_CLIENT_SECRET) { "client_id=$env:BALAUR_DRIVE_CLIENT_ID", "client_secret=$env:BALAUR_DRIVE_CLIENT_SECRET" } else { @() }
+    & $Rclone config create balaur-previews drive scope=drive.file @own --config $RcloneConf
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $RcloneConf)) { Stop-With 'The Google sign-in did not finish - run this again.' }
   }
   Step 'Uploading the preview clips so far'

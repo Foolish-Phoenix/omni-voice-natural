@@ -279,3 +279,4 @@ def test_previews_go_to_drive_from_e():
     assert "/[456]-styletts-*/*.wav" in text
     assert "Stop-Job $previewJob" in text
     assert "-Pattern '^token = '" in text
+    assert "client_id=$env:BALAUR_DRIVE_CLIENT_ID" in text
