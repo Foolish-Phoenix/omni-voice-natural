@@ -27,6 +27,11 @@ STYLE_DIM = 128
 MAX_TOKENS = 400
 # The model adds a short pulse at the very end of every reading (its authors cut the last 50 samples)
 END_PULSE = 50
+# A trained decoder (taught on short crops) crackles a little longer at a reading's end than the base model's pulse:
+# one whole frame (12.5 ms at a hop of 300) comes off, then the edges fade
+END_FRAME = 300
+FADE_IN_S = 0.005
+FADE_OUT_S = 0.02
 # Between two sentence groups of one paragraph: about a sentence's pause
 GROUP_GAP_S = 0.45
 # Reading settings from the authors' LibriTTS demo: how much of the predicted style is used over the clip's
@@ -220,7 +225,7 @@ class Reader:
             f0, n = model.predictor.F0Ntrain(en, s)
             asr = _shift(t_en @ aln.unsqueeze(0))
             out = model.decoder(asr, f0, n, ref)
-        return out.squeeze().cpu().numpy()[..., :-END_PULSE]
+        return clean_edges(out.squeeze().cpu().numpy())
 
     def read(self, text: str, ref_s) -> np.ndarray:
         """A paragraph; one that is too long for PL-BERT is read in sentence groups joined by a sentence pause."""
@@ -230,6 +235,17 @@ class Reader:
             if i < len(groups) - 1:
                 pieces.append(np.zeros(int(GROUP_GAP_S * RATE), dtype=np.float32))
         return np.concatenate(pieces).astype(np.float32)
+
+
+def clean_edges(audio: np.ndarray, rate: int = RATE) -> np.ndarray:
+    """A reading without the decoder's last frame, faded in and out so neither edge clicks or crackles."""
+    audio = np.array(audio[..., :-max(END_PULSE, END_FRAME)], dtype=np.float32)
+    fade_in, fade_out = min(len(audio), int(rate * FADE_IN_S)), min(len(audio), int(rate * FADE_OUT_S))
+    if fade_in:
+        audio[:fade_in] *= np.linspace(0.0, 1.0, fade_in, dtype=np.float32)
+    if fade_out:
+        audio[-fade_out:] *= np.cos(np.linspace(0.0, np.pi / 2, fade_out, dtype=np.float32))
+    return audio
 
 
 def _shift(x):

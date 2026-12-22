@@ -220,3 +220,16 @@ def test_model_names_in_the_shell_script(tmp_path):
     assert _model_file("trained", str(run), str(polish)).stdout.strip() == f"{run}/epoch_2nd_00001.pth"
     assert _model_file("polished", str(run), str(polish)).stdout.strip() == f"{polish}/polish_00500.pth"
     assert _model_file("nonsense", str(run), str(polish)).returncode != 0
+
+
+def test_clean_edges_drops_the_last_frame_and_fades_both_ends():
+    import numpy as np
+
+    loud = np.ones(styletts.RATE, dtype=np.float32)
+    out = styletts.clean_edges(loud)
+    assert len(out) == styletts.RATE - styletts.END_FRAME
+    assert out[0] == 0.0 and abs(out[-1]) < 0.01
+    middle = len(out) // 2
+    assert out[middle] == 1.0
+    # a reading shorter than its fades still comes back whole (no error, no growth)
+    assert len(styletts.clean_edges(np.ones(400, dtype=np.float32))) == 100
