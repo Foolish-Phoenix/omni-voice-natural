@@ -67,10 +67,12 @@ def main() -> None:
     ap.add_argument("--work", default="/work")
     ap.add_argument("--device", default="cuda", help="cpu for a slow check without a graphics card")
     ap.add_argument("--checkpoint", default="", help="one of our trained models instead of the base")
+    ap.add_argument("--only", default="", help="just this reading (passage-1), as the training's listening checks do")
+    ap.add_argument("--remove-checkpoint", action="store_true", help="delete the checkpoint when done (a check's copy)")
     args = ap.parse_args()
 
     here = os.path.dirname(os.path.abspath(__file__))
-    readings = listening.readings(args.work, here)
+    readings = [r for r in listening.readings(args.work, here) if not args.only or r[0] == args.only]
     label = label_of(args.checkpoint, saved_step(args.checkpoint)) if args.checkpoint else "base"
     voices = variants(args.out, args.work, label)
     if not voices:
@@ -97,6 +99,9 @@ def main() -> None:
         fh.write("\n".join(summary) + "\n")
     print("\n".join(summary), flush=True)
     print(f"Done - listen in {args.out}", flush=True)
+    if args.remove_checkpoint:
+        del reader
+        os.remove(args.checkpoint)
 
 
 if __name__ == "__main__":

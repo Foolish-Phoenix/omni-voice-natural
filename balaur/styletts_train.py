@@ -24,6 +24,11 @@ BATCH = int(os.environ.get("BALAUR_STYLETTS_BATCH", "2"))
 # Mel frames of the decoder's crop (12.5 ms each): 2.5 s. The text and its timing are always seen whole.
 MAX_LEN = int(os.environ.get("BALAUR_STYLETTS_MAX_LEN", "200"))
 SAVE_STEPS = 500
+# Every this many steps a listening check reads passage-1 with the weights of that moment, on the CPU beside the
+# training (qwen-test\4-styletts-step-NNNNN-f12 …); 0 turns it off
+LISTEN_EVERY = int(os.environ.get("BALAUR_STYLETTS_LISTEN_EVERY", "1000"))
+# CPU threads the check may use, so the training's data loading keeps its share
+LISTEN_THREADS = "4"
 # A trial: the longest lines first (the worst case for memory), a few steps, then the card's peak is printed
 TRIAL_STEPS = int(os.environ.get("BALAUR_STYLETTS_TRIAL_STEPS", "30"))
 TRIAL_LINES = 120
@@ -69,18 +74,53 @@ STEP_SAVE = """            if iters % log_interval == 0 and torch.cuda.is_availa
                 torch.save(state, osp.join(log_dir, 'STEP_FILE.tmp'))
                 os.replace(osp.join(log_dir, 'STEP_FILE.tmp'), osp.join(log_dir, 'STEP_FILE'))
                 print('Saved step %d (epoch %d)' % (iters, epoch + 1), flush=True)
+            if listen_every and iters % listen_every == 0:
+                listening_check(model, iters, config)
 """.replace("STEP_FILE", STEP_CHECKPOINT)
+# Put in front of the authors' train(): the check runs as its own process on the CPU and the training does not wait;
+# while one is still reading, the next is skipped
+LISTEN_HELPER = """
+_listen_job = None
+
+
+def listening_check(model, iters, config):
+    global _listen_job
+    import os
+    import os.path as osp
+    import subprocess
+    import sys
+    if _listen_job is not None and _listen_job.poll() is None:
+        print('Listening check for step %d skipped: the last one is still reading' % iters, flush=True)
+        return
+    folder = osp.join(config['listen_out'], 'listen')
+    os.makedirs(folder, exist_ok=True)
+    weights = osp.join(folder, 'step-%05d.pth' % iters)
+    torch.save({'net': {key: model[key].state_dict() for key in model}, 'iters': iters}, weights)
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES='', OMP_NUM_THREADS=config['listen_threads'],
+               MKL_NUM_THREADS=config['listen_threads'])
+    log = open(osp.join(folder, 'step-%05d.log' % iters), 'w')
+    _listen_job = subprocess.Popen(
+        [sys.executable, '-m', 'balaur.styletts_test', '--device', 'cpu', '--only', 'passage-1', '--out',
+         config['listen_out'], '--checkpoint', weights, '--remove-checkpoint'],
+        cwd=config['listen_root'], env=env, stdout=log, stderr=subprocess.STDOUT)
+    print('Listening check for step %d started on the CPU (qwen-test, step-%05d folders)' % (iters, iters), flush=True)
+
+"""
+# (before the click decorator of their main)
+TRAIN_DEF = "@click.command()\n"
 
 
 def patched_script(source: str) -> str:
     """The fine-tuning script with a checkpoint every save_steps steps, the card's memory peak in the log, a stop
     after trial_steps (a trial), WavLM without gradients, its device from BALAUR_DEVICE, and a resume that carries on
     where the saved run stopped."""
-    for anchor in (SAVE_FREQ_LINE, STEP_LINE, DEVICE_LINE, WAVLM_LINE, RESET_LINE, LOOP_LINE):
+    for anchor in (SAVE_FREQ_LINE, STEP_LINE, DEVICE_LINE, WAVLM_LINE, RESET_LINE, LOOP_LINE, TRAIN_DEF):
         if source.count(anchor) != 1:
             raise SystemExit(f"StyleTTS 2's train_finetune.py has changed – cannot find: {anchor.strip()}")
     source = source.replace(SAVE_FREQ_LINE, SAVE_FREQ_LINE + "    save_steps = config.get('save_steps', 0)\n"
-                            "    trial_steps = config.get('trial_steps', 0)\n")
+                            "    trial_steps = config.get('trial_steps', 0)\n"
+                            "    listen_every = config.get('listen_every', 0)\n")
+    source = source.replace(TRAIN_DEF, LISTEN_HELPER + TRAIN_DEF)
     source = source.replace(WAVLM_LINE, WAVLM_LINE + WAVLM_FREEZE)
     source = source.replace(RESET_LINE, RESUME)
     source = source.replace(LOOP_LINE, LOOP_LINE + LOOP_SKIP)
@@ -127,6 +167,7 @@ def main() -> None:
     ap.add_argument("--data", default="/work/styletts/data")
     ap.add_argument("--run", default="/work/styletts/run")
     ap.add_argument("--epochs", type=int, default=EPOCHS)
+    ap.add_argument("--listen-out", default="/work/qwen-test", help="where the listening checks write")
     ap.add_argument("--trial", action="store_true", help="a few steps on the longest lines; prints the memory peak")
     args = ap.parse_args()
     if args.trial:
@@ -147,6 +188,9 @@ def main() -> None:
     config_path = os.path.join(os.path.dirname(os.path.abspath(args.run)), "config_balaur.yml")
     config = config_for(base, args.data, args.run, args.epochs, resume, base_checkpoint)
     config["trial_steps"] = TRIAL_STEPS if args.trial else 0
+    config.update(listen_every=0 if args.trial else LISTEN_EVERY, listen_out=args.listen_out,
+                  listen_root=os.path.dirname(os.path.dirname(os.path.abspath(styletts.__file__))),
+                  listen_threads=LISTEN_THREADS)
     with open(config_path, "w") as fh:
         yaml.safe_dump(config, fh)
 

@@ -63,6 +63,8 @@ def test_split_holds_out_every_hundredth_line():
 
 
 SCRIPT_SOURCE = """
+@click.command()
+def main(config_path):
     save_freq = config.get('save_freq', 2)
     device = 'cuda'
     wl = MyDataParallel(wl)
@@ -80,6 +82,14 @@ def test_patch_adds_step_checkpoints_trial_and_frozen_wavlm():
     assert "for p in wl.wavlm.parameters():" in out
     assert "os.environ.get('BALAUR_DEVICE', 'cuda')" in out
     assert out.index("iters = iters + 1") < out.index("torch.save(state, osp.join(log_dir, 'step_latest.pth.tmp'))")
+
+
+def test_listening_check_runs_beside_the_training():
+    out = styletts_train.patched_script(SCRIPT_SOURCE)
+    assert "listen_every = config.get('listen_every', 0)" in out
+    assert out.index("def listening_check(") < out.index("@click.command()\ndef main(config_path):")
+    assert out.index("torch.save(state") < out.index("                listening_check(model, iters, config)")
+    assert "'--device', 'cpu', '--only', 'passage-1'" in out and "CUDA_VISIBLE_DEVICES=''" in out
 
 
 def test_resume_carries_on_instead_of_starting_the_epoch_again():

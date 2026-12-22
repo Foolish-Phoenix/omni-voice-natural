@@ -158,7 +158,7 @@ try {
   if ($Stage -in $StyleStages) {
     [string[]]$styleArgs = if ($Stage -eq 'styletts-test') { 'test', $Name } elseif ($Stage -eq 'styletts') { ,'train' } else { ,($Stage -replace '^styletts-', '') }
     # Memory settings set in this PowerShell window ($env:BALAUR_STYLETTS_BATCH = '1' etc.) go into the container
-    $memory = 'BALAUR_STYLETTS_BATCH', 'BALAUR_STYLETTS_MAX_LEN', 'BALAUR_STYLETTS_MAX_SECONDS', 'BALAUR_POLISH_BATCH', 'BALAUR_POLISH_CROP' | ForEach-Object { '-e', $_ }
+    $memory = 'BALAUR_STYLETTS_BATCH', 'BALAUR_STYLETTS_MAX_LEN', 'BALAUR_STYLETTS_MAX_SECONDS', 'BALAUR_POLISH_BATCH', 'BALAUR_POLISH_CROP', 'BALAUR_STYLETTS_LISTEN_EVERY' | ForEach-Object { '-e', $_ }
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g @memory -v "${Dir}:/work" $StyleImage bash balaur/styletts.sh $styleArgs
   } elseif ($Stage -eq 'narrator') {
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" $QwenImage python -m balaur.narrator --out /work/narrators
