@@ -39,6 +39,24 @@ WAVLM_LINE = "    wl = MyDataParallel(wl)\n"
 # gradients of its own (about 0.4 GB on the card) – the gradient still flows through it to the voice
 WAVLM_FREEZE = "    for p in wl.wavlm.parameters():\n        p.requires_grad_(False)\n"
 STEP_LINE = "            iters = iters + 1\n"
+# After loading a checkpoint the authors' script sets iters to 0 and starts the saved epoch again from its first batch
+# (an epoch's checkpoint holds the epoch it finished, so that whole epoch would run twice). The patch carries on
+# instead: after a step checkpoint, the rest of its epoch; after an epoch's, the next epoch.
+RESET_LINE = "    loss_test_record = list([])\n    iters = 0\n"
+RESUME = """    loss_test_record = list([])
+    resumed_iters = iters if load_pretrained and not config.get('load_only_params', True) else 0
+    iters = resumed_iters
+    resume_skip = 0
+    if resumed_iters:
+        if osp.basename(config['pretrained_model']) == 'STEP_FILE':
+            resume_skip = min(max(resumed_iters - start_epoch * len(train_dataloader), 0), len(train_dataloader))
+        else:
+            start_epoch += 1
+        print('Resuming at epoch %d, step %d (skipping %d batches already trained)' % (start_epoch + 1, iters, resume_skip),
+              flush=True)
+""".replace("STEP_FILE", "step_latest.pth")
+LOOP_LINE = "        for i, batch in enumerate(train_dataloader):\n"
+LOOP_SKIP = "            if epoch == start_epoch and i < resume_skip:\n                continue\n"
 STEP_SAVE = """            if iters % log_interval == 0 and torch.cuda.is_available():
                 print('Step %d: card memory peak %.2f GB' % (iters, torch.cuda.max_memory_allocated() / 2**30), flush=True)
             if trial_steps and iters >= trial_steps:
@@ -56,13 +74,16 @@ STEP_SAVE = """            if iters % log_interval == 0 and torch.cuda.is_availa
 
 def patched_script(source: str) -> str:
     """The fine-tuning script with a checkpoint every save_steps steps, the card's memory peak in the log, a stop
-    after trial_steps (a trial), WavLM without gradients, and its device from BALAUR_DEVICE."""
-    for anchor in (SAVE_FREQ_LINE, STEP_LINE, DEVICE_LINE, WAVLM_LINE):
+    after trial_steps (a trial), WavLM without gradients, its device from BALAUR_DEVICE, and a resume that carries on
+    where the saved run stopped."""
+    for anchor in (SAVE_FREQ_LINE, STEP_LINE, DEVICE_LINE, WAVLM_LINE, RESET_LINE, LOOP_LINE):
         if source.count(anchor) != 1:
             raise SystemExit(f"StyleTTS 2's train_finetune.py has changed – cannot find: {anchor.strip()}")
     source = source.replace(SAVE_FREQ_LINE, SAVE_FREQ_LINE + "    save_steps = config.get('save_steps', 0)\n"
                             "    trial_steps = config.get('trial_steps', 0)\n")
     source = source.replace(WAVLM_LINE, WAVLM_LINE + WAVLM_FREEZE)
+    source = source.replace(RESET_LINE, RESUME)
+    source = source.replace(LOOP_LINE, LOOP_LINE + LOOP_SKIP)
     # BALAUR_DEVICE=cpu: a few slow steps without a graphics card, to check the run starts
     source = source.replace(DEVICE_LINE, "    device = os.environ.get('BALAUR_DEVICE', 'cuda')\n")
     return source.replace(STEP_LINE, STEP_LINE + STEP_SAVE)

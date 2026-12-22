@@ -66,6 +66,9 @@ SCRIPT_SOURCE = """
     save_freq = config.get('save_freq', 2)
     device = 'cuda'
     wl = MyDataParallel(wl)
+    loss_test_record = list([])
+    iters = 0
+        for i, batch in enumerate(train_dataloader):
             iters = iters + 1
 """
 
@@ -76,7 +79,37 @@ def test_patch_adds_step_checkpoints_trial_and_frozen_wavlm():
     assert "trial_steps = config.get('trial_steps', 0)" in out
     assert "for p in wl.wavlm.parameters():" in out
     assert "os.environ.get('BALAUR_DEVICE', 'cuda')" in out
-    assert out.index("iters = iters + 1") < out.index("step_latest.pth")
+    assert out.index("iters = iters + 1") < out.index("torch.save(state, osp.join(log_dir, 'step_latest.pth.tmp'))")
+
+
+def test_resume_carries_on_instead_of_starting_the_epoch_again():
+    out = styletts_train.patched_script(SCRIPT_SOURCE)
+    assert "    iters = 0\n" not in out.split("loss_test_record")[1]
+    assert "resume_skip = min(max(resumed_iters - start_epoch * len(train_dataloader), 0), len(train_dataloader))" in out
+    assert "osp.basename(config['pretrained_model']) == 'step_latest.pth'" in out
+    assert "            start_epoch += 1\n" in out
+    loop = out.index("for i, batch in enumerate(train_dataloader):")
+    assert out.index("if epoch == start_epoch and i < resume_skip:") > loop
+    assert out.index("continue", loop) < out.index("iters = iters + 1")
+
+
+def _resume(saved_file: str, start_epoch: int, iters: int, batches: int) -> tuple:
+    """Runs the patched resume block with a stand-in for the authors' state."""
+    block = styletts_train.RESUME
+    scope = {"osp": __import__("os.path").path, "load_pretrained": True, "start_epoch": start_epoch, "iters": iters,
+             "config": {"load_only_params": False, "pretrained_model": f"/r/{saved_file}"},
+             "train_dataloader": range(batches)}
+    exec(compile("if True:\n" + block, "resume", "exec"), scope)
+    return scope["start_epoch"], scope["iters"], scope["resume_skip"]
+
+
+def test_resume_from_a_step_skips_what_its_epoch_already_trained():
+    assert _resume("step_latest.pth", 0, 1000, 6771) == (0, 1000, 1000)
+    assert _resume("step_latest.pth", 1, 7271, 6771) == (1, 7271, 500)
+
+
+def test_resume_from_an_epoch_starts_the_next_one():
+    assert _resume("epoch_2nd_00000.pth", 0, 6771, 6771) == (1, 6771, 0)
 
 
 def test_patch_refuses_a_changed_script():
