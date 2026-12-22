@@ -143,6 +143,11 @@ but 37 s a step). `BALAUR_STYLETTS_MAX_LEN=80` and `BALAUR_STYLETTS_MAX_SECONDS=
 step: 6,771 steps per epoch, ~20 h for both. Batch 1 is not an option (the authors' script squeezes the batch away). A
 24 GB rented card at the defaults is the fallback if the short crops hurt long sentences.
 
+Previews on the phone: `-Stage previews-setup` (a second admin window is fine while training runs) puts rclone into
+`E:\Balaur\tools\rclone`, asks for a Google sign-in once (scope `drive.file`: it sees only what it uploads), then copies
+`qwen-test\[456]-styletts-*\*.wav` to the Drive folder "Balaur training previews" every 2 minutes while its window is
+open. StyleTTS stages started after the sign-in upload by themselves.
+
 Listening checks while it trains: every 1,000 steps (`BALAUR_STYLETTS_LISTEN_EVERY`, 0 turns it off) the training
 saves a weights-only copy to `qwen-test\listen\step-NNNNN.pth` and reads passage-1 with it on the CPU (4 threads) beside
 the run, into `qwen-test\4-styletts-step-NNNNN-f12`, `…-m07` and a `6-…` folder per narrator candidate; the copy is deleted

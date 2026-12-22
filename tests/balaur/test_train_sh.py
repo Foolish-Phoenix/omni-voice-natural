@@ -265,3 +265,16 @@ def test_narrator_stage_runs_in_the_qwen_image_only():
     assert "} elseif ($Stage -ne 'narrator') {\n  Step 'Building the training image" in text
     assert "if ($Stage -in 'qwen', 'narrator') {\n  Step 'Building the Qwen3-TTS image" in text
     assert '$QwenImage python -m balaur.narrator --out /work/narrators' in text
+
+
+def test_previews_go_to_drive_from_e():
+    ps1 = os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1")
+    with open(ps1, encoding="utf-8") as fh:
+        text = fh.read()
+    assert "'previews-setup'" in text
+    # only the files it uploads itself, and everything on E: next to the training folder
+    assert "scope=drive.file" in text
+    assert "$Tools = Join-Path (Split-Path $Dir -Parent) 'tools'" in text
+    assert "$env:TEMP = Join-Path $Tools 'tmp'" in text
+    assert "/[456]-styletts-*/*.wav" in text
+    assert "Stop-Job $previewJob" in text

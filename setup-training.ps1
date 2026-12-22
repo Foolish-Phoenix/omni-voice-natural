@@ -38,6 +38,10 @@
 # Qwen3-TTS listening test (E:\Balaur\lyra-training\qwen-test): Lyra (lyra-r3) and Qwen3-TTS 1.7B read the same texts:
 #   ... -Stage qwen                          (first run downloads Qwen's models, ~9 GB, and builds its own image)
 # Narrator candidates (E:\Balaur\lyra-training\narrators): voices designed from a description, no real person:
+#   ... -Stage previews-setup                (rclone on E:, a Google sign-in once, then uploads the qwen-test preview
+#                                             clips to Drive, "Balaur training previews", every 2 minutes while its
+#                                             window is open - beside a running training; StyleTTS stages started
+#                                             after the sign-in upload by themselves)
 #   ... -Stage narrator                      (three sultry women, each with a clip and two readings; then
 #                                             -Stage styletts-test reads with each of them as 6-styletts-*)
 # Everything goes to E:\Balaur\lyra-training. OmniVoice (Lyra's reading) is stopped while this runs and started again after.
@@ -45,7 +49,7 @@
 # No positional parameters: a stray word (the 1500 of -Blend 1000 1500) must not become -Dir
 [CmdletBinding(PositionalBinding = $false)]
 param(
-  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen', 'narrator', 'fantasy', 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish')][string]$Stage = 'trial',
+  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen', 'narrator', 'fantasy', 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish', 'previews-setup')][string]$Stage = 'trial',
   [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
   [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
   [int]$Checkpoint = 0,
@@ -71,6 +75,19 @@ $NeedMiB = if ($Stage -in 'qwen', 'narrator') { 5000 } elseif ($Stage -in 'voice
 function Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 function Stop-With([string]$Text) { Write-Host "`n$Text" -ForegroundColor Yellow; exit 1 }
 
+# Preview clips to Google Drive (rclone, on E: like everything else; it may only see the files it makes itself)
+$RcloneZip = 'https://downloads.rclone.org/v1.68.2/rclone-v1.68.2-windows-amd64.zip'
+$Tools = Join-Path (Split-Path $Dir -Parent) 'tools'
+$Rclone = Join-Path $Tools 'rclone\rclone.exe'
+$RcloneConf = Join-Path $Tools 'rclone\rclone.conf'
+$Remote = 'balaur-previews:Balaur training previews'
+$PreviewFilter = '/[456]-styletts-*/*.wav'
+function Send-Previews {
+  if (-not ((Test-Path $Rclone) -and (Test-Path $RcloneConf))) { return }
+  $ErrorActionPreference = 'Continue'
+  & $Rclone copy (Join-Path $Dir 'qwen-test') $Remote --config $RcloneConf --include $PreviewFilter -q
+}
+
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
   [Security.Principal.WindowsBuiltInRole]::Administrator)
 if (-not $admin) { Stop-With 'Open PowerShell with "Run as administrator" and run this again.' }
@@ -87,6 +104,38 @@ if ($Stage -eq 'guide3' -and -not $PSBoundParameters.ContainsKey('Guidance')) { 
 if ($Stage -in 'voices', 'voicebank', 'qwen' -and -not $PSBoundParameters.ContainsKey('Name')) { $Name = 'lyra-r3' }
 if ($Stage -eq 'styletts-test' -and -not $PSBoundParameters.ContainsKey('Name')) { $Name = 'base' }
 if ($Stage -in 'merge', 'merge2', 'merge3' -and $Checkpoint -le 0 -and $pair.Count -eq 0) { Stop-With 'Merge needs -Checkpoint <step>, e.g. -Checkpoint 2500 (from judge\report.md).' }
+
+if ($Stage -eq 'previews-setup') {
+  $ErrorActionPreference = 'Continue'
+  # rclone's temporary files stay on E: too
+  $env:TEMP = Join-Path $Tools 'tmp'; $env:TMP = $env:TEMP
+  New-Item -ItemType Directory -Force -Path $env:TEMP, (Split-Path $Rclone) | Out-Null
+  if (-not (Test-Path $Rclone)) {
+    Step 'rclone (uploads to Google Drive), into E:'
+    $zip = Join-Path $Tools 'rclone.zip'
+    Invoke-WebRequest $RcloneZip -OutFile $zip -UseBasicParsing
+    Expand-Archive $zip -DestinationPath (Join-Path $Tools 'unzip') -Force
+    Move-Item (Get-ChildItem (Join-Path $Tools 'unzip') -Recurse -Filter rclone.exe | Select-Object -First 1).FullName $Rclone
+    Remove-Item -Recurse -Force (Join-Path $Tools 'unzip'), $zip
+  }
+  if (-not (Test-Path $RcloneConf)) {
+    Step 'Google sign-in: a browser opens - sign in and allow it (it only sees the files it uploads)'
+    & $Rclone config create balaur-previews drive scope=drive.file --config $RcloneConf
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $RcloneConf)) { Stop-With 'The Google sign-in did not finish - run this again.' }
+  }
+  Step 'Uploading the preview clips so far'
+  Send-Previews
+  if ($LASTEXITCODE -ne 0) { Stop-With 'The upload failed - send Claude the lines above.' }
+  Write-Host "`nThe clips are in Google Drive, folder 'Balaur training previews'." -ForegroundColor Green
+  # Runs beside a training started before this existed: leave the window open, Ctrl+C stops it (StyleTTS stages
+  # started from now on upload by themselves)
+  Write-Host 'New clips go up every 2 minutes while this window stays open (Ctrl+C stops it; the training is not touched).'
+  while ($true) {
+    Start-Sleep -Seconds 120
+    Send-Previews
+    if ($LASTEXITCODE -eq 0) { Write-Host "$(Get-Date -Format HH:mm) uploaded new clips (if any)" }
+  }
+}
 
 Step 'Docker'
 $ErrorActionPreference = 'Continue'
@@ -153,6 +202,15 @@ if (-not (Test-Path $private) -and (Test-Path $downloaded)) { Copy-Item $downloa
 [string[]]$runArgs = if ($Stage -eq 'merge') { $Stage, $Name, "$Checkpoint" } elseif ($Stage -in 'merge2', 'merge3') { $Stage, $Name, $adapter } elseif ($Stage -in 'guide2', 'guide3') { $Stage, $guided, $Guidance } elseif ($Stage -in 'blend2', 'blend3') { $Stage, $pair[0], $pair[1], "$Share" } elseif ($Stage -eq 'voices' -and $Cast) { $Stage, $Name, ($Cast -replace ' ', '') } elseif ($Stage -in 'voices', 'voicebank') { $Stage, $Name } elseif ($Stage -eq 'qwen') { 'qwen-lyra', $Name } elseif ($Stage -eq 'full') { ,'train' } else { ,$Stage }
 Step "Running: $($runArgs -join ' ')"
 $code = 1
+# While a StyleTTS stage runs, new preview clips go up to Drive every 2 minutes (once -Stage previews-setup was run)
+$previewJob = $null
+if ($Stage -in $StyleStages -and (Test-Path $Rclone) -and (Test-Path $RcloneConf)) {
+  $previewJob = Start-Job -ArgumentList $Rclone, $RcloneConf, (Join-Path $Dir 'qwen-test'), $Remote, $PreviewFilter -ScriptBlock {
+    param($exe, $conf, $from, $to, $filter)
+    while ($true) { & $exe copy $from $to --config $conf --include $filter -q *> $null; Start-Sleep -Seconds 120 }
+  }
+  Write-Host "Preview clips go up to Google Drive ('Balaur training previews') every 2 minutes."
+}
 try {
   # --name: Ctrl+C here stops the training container too (docker stop below)
   if ($Stage -in $StyleStages) {
@@ -174,6 +232,7 @@ try {
 } finally {
   docker stop balaur-lyra-run *> $null
   Restore-Reading
+  if ($previewJob) { Stop-Job $previewJob; Remove-Job $previewJob -Force; Send-Previews }
 }
 if ($code -ne 0) { Stop-With 'The run stopped with an error - send Claude the last 30 lines above.' }
 
