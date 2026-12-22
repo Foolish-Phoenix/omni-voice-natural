@@ -138,6 +138,11 @@ projection, the prosody predictor and the style diffusion learn; the decoder and
 backward pass. The judge compares the model's own reading with the decoder's reading of the real timing, so timing and
 melody are all it can judge; the true durations, pitch and loudness stay as anchors every step.
 
+**On the PC (RTX 3060 Ti, 2026-12-22):** the defaults peaked at 17.65 GB (Windows spills into system RAM: no crash,
+but 37 s a step). `BALAUR_STYLETTS_MAX_LEN=80` and `BALAUR_STYLETTS_MAX_SECONDS=8` brought it to 8.9–9.1 GB, about 5 s a
+step: 6,771 steps per epoch, ~20 h for both. Batch 1 is not an option (the authors' script squeezes the batch away). A
+24 GB rented card at the defaults is the fallback if the short crops hurt long sentences.
+
 Out of memory in a trial: `BALAUR_STYLETTS_BATCH` / `BALAUR_STYLETTS_MAX_LEN` / `BALAUR_STYLETTS_MAX_SECONDS` (main) and
 `BALAUR_POLISH_BATCH` / `BALAUR_POLISH_CROP` (sweep): set one in the PowerShell window first
 (`$env:BALAUR_STYLETTS_BATCH = '1'`) and run the stage again – the setup script passes them into the container. A changed training checkpoint needs
