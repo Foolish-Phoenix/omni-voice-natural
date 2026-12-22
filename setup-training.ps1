@@ -37,12 +37,15 @@
 #   ... -Stage styletts-test -Name trained   (or polished, epoch-1, polish-2000: that model reads the texts)
 # Qwen3-TTS listening test (E:\Balaur\lyra-training\qwen-test): Lyra (lyra-r3) and Qwen3-TTS 1.7B read the same texts:
 #   ... -Stage qwen                          (first run downloads Qwen's models, ~9 GB, and builds its own image)
+# Narrator candidates (E:\Balaur\lyra-training\narrators): voices designed from a description, no real person:
+#   ... -Stage narrator                      (three sultry women, each with a clip and two readings; then
+#                                             -Stage styletts-test reads with each of them as 6-styletts-*)
 # Everything goes to E:\Balaur\lyra-training. OmniVoice (Lyra's reading) is stopped while this runs and started again after.
 
 # No positional parameters: a stray word (the 1500 of -Blend 1000 1500) must not become -Dir
 [CmdletBinding(PositionalBinding = $false)]
 param(
-  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen', 'fantasy', 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish')][string]$Stage = 'trial',
+  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen', 'narrator', 'fantasy', 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish')][string]$Stage = 'trial',
   [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
   [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
   [int]$Checkpoint = 0,
@@ -63,7 +66,7 @@ $Zip = "https://codeload.github.com/Foolish-Phoenix/omni-voice-natural/zip/refs/
 # 8 GB card; Windows and a browser may hold 0.5-1.2 GB of it when it also drives the monitor.
 # Training needs about 6.5 GB; the voice stages only read with the model (about 3 GB).
 $StyleStages = 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish'
-$NeedMiB = if ($Stage -eq 'qwen') { 5000 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } elseif ($Stage -eq 'styletts-test') { 3000 } elseif ($Stage -in $StyleStages) { 6000 } else { 6500 }
+$NeedMiB = if ($Stage -in 'qwen', 'narrator') { 5000 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } elseif ($Stage -eq 'styletts-test') { 3000 } elseif ($Stage -in $StyleStages) { 6000 } else { 6500 }
 
 function Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 function Stop-With([string]$Text) { Write-Host "`n$Text" -ForegroundColor Yellow; exit 1 }
@@ -105,13 +108,13 @@ if ($Stage -in $StyleStages) {
   Step 'Building the StyleTTS 2 image (the first build downloads a few GB)'
   docker build -f (Join-Path $src 'balaur\styletts.Dockerfile') -t $StyleImage $src
   if ($LASTEXITCODE -ne 0) { Stop-With 'Building the StyleTTS 2 image failed - send Claude the lines above.' }
-} else {
+} elseif ($Stage -ne 'narrator') {
   Step 'Building the training image (the first build downloads a few GB)'
   docker build -f (Join-Path $src 'balaur\Dockerfile') -t $Image $src
   if ($LASTEXITCODE -ne 0) { Stop-With 'Building the image failed - send Claude the lines above.' }
 }
 $QwenImage = 'balaur-qwen-test'
-if ($Stage -eq 'qwen') {
+if ($Stage -in 'qwen', 'narrator') {
   Step 'Building the Qwen3-TTS image (the first build downloads a few GB)'
   docker build -f (Join-Path $src 'balaur\qwen.Dockerfile') -t $QwenImage $src
   if ($LASTEXITCODE -ne 0) { Stop-With 'Building the Qwen image failed - send Claude the lines above.' }
@@ -157,6 +160,8 @@ try {
     # Memory settings set in this PowerShell window ($env:BALAUR_STYLETTS_BATCH = '1' etc.) go into the container
     $memory = 'BALAUR_STYLETTS_BATCH', 'BALAUR_STYLETTS_MAX_LEN', 'BALAUR_STYLETTS_MAX_SECONDS', 'BALAUR_POLISH_BATCH', 'BALAUR_POLISH_CROP' | ForEach-Object { '-e', $_ }
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g @memory -v "${Dir}:/work" $StyleImage bash balaur/styletts.sh $styleArgs
+  } elseif ($Stage -eq 'narrator') {
+    docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" $QwenImage python -m balaur.narrator --out /work/narrators
   } else {
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${Voices}:/voices:ro" $Image bash balaur/train.sh $runArgs
   }
@@ -188,6 +193,7 @@ switch ($Stage) {
   'merge3' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo); the books read at guidance 1.5 unless BOOK_OMNIVOICE_GUIDANCE says otherwise." -ForegroundColor Green }
   'voices' { Write-Host "`nDone. Listen to the files in $Dir\voices-test." -ForegroundColor Green }
   'qwen' { Write-Host "`nDone. Listen in $Dir\qwen-test: 0-$Name (Lyra now), 1-qwen-clone, 2-qwen-designed, 3-qwen-designed-clone - the same file names in each; summary.txt has lengths and pace." -ForegroundColor Green }
+  'narrator' { Write-Host "`nDone. Listen in $Dir\narrators: each candidate's voice.wav, scene.wav and passage-1.wav. Delete a folder to design that one again. Then -Stage styletts-test reads with each of them (6-styletts-*)." -ForegroundColor Green }
   'styletts-test' { Write-Host "`nDone. Listen to the 4-styletts-* and 5-styletts-* folders in $Dir\qwen-test (summary-styletts-*.txt has pace)." -ForegroundColor Green }
   'styletts-trial' { Write-Host "`nTrial done - send Claude the 'card memory peak' line above. Next: -Stage styletts (many hours; run again to resume)." -ForegroundColor Green }
   'styletts' { Write-Host "`nTraining done. Next: -Stage styletts-test -Name trained, then -Stage styletts-polish-trial." -ForegroundColor Green }

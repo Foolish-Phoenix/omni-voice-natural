@@ -229,7 +229,7 @@ def test_reading_only_stages_need_less_card_memory():
     ps1 = os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1")
     with open(ps1, encoding="utf-8") as fh:
         text = fh.read()
-    assert ("$NeedMiB = if ($Stage -eq 'qwen') { 5000 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } "
+    assert ("$NeedMiB = if ($Stage -in 'qwen', 'narrator') { 5000 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } "
             "elseif ($Stage -eq 'styletts-test') { 3000 } elseif ($Stage -in $StyleStages) { 6000 } else { 6500 }") in text
     assert "this stage needs about $NeedMiB MiB" in text
 
@@ -255,3 +255,13 @@ def test_pc_script_runs_lyra_then_qwen_in_its_own_image():
     qwen = text.index("$QwenImage python -m balaur.qwen_test --out /work/qwen-test")
     assert lyra < qwen
     assert "if ($Stage -eq 'qwen' -and $code -eq 0)" in text
+
+
+def test_narrator_stage_runs_in_the_qwen_image_only():
+    ps1 = os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1")
+    with open(ps1, encoding="utf-8") as fh:
+        text = fh.read()
+    assert "'narrator'" in text[text.index("[ValidateSet("):text.index("[string]$Stage")]
+    assert "} elseif ($Stage -ne 'narrator') {\n  Step 'Building the training image" in text
+    assert "if ($Stage -in 'qwen', 'narrator') {\n  Step 'Building the Qwen3-TTS image" in text
+    assert '$QwenImage python -m balaur.narrator --out /work/narrators' in text

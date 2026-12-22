@@ -7,6 +7,7 @@ side before any training – and again after it (--checkpoint; <model> in the fo
   4-styletts-<model>-<bank id>   a voice-bank reader's clip (LibriTTS-R readers – the model has heard them)
   5-styletts-<model>-designed    Qwen's designed voice (designed-voice.wav, made by the Qwen stage; skipped if it is not there)
                          – no real person's voice, the kind a sellable narrator would be
+  6-styletts-<model>-<candidate> each narrator candidate (narrators/<candidate>/voice.wav, made by the narrator stage)
 
 Files are named like the others (scene.wav, passage-1.wav …); summary-styletts-<model>.txt gives length and words per
 minute. A file already there is kept (delete one to read it again).
@@ -33,6 +34,9 @@ def variants(out: str, work: str, label: str = "base", bank: tuple = BANK_VOICES
     """(folder, clip) for each voice whose clip is there."""
     found = [(f"4-styletts-{label}-{v}", os.path.join(work, "voicebank", "clips", f"{v}.wav")) for v in bank]
     found.append((f"5-styletts-{label}-designed", os.path.join(out, "designed-voice.wav")))
+    narrators = os.path.join(work, "narrators")
+    for candidate in sorted(os.listdir(narrators)) if os.path.isdir(narrators) else []:
+        found.append((f"6-styletts-{label}-{candidate}", os.path.join(narrators, candidate, "voice.wav")))
     return [(name, clip) for name, clip in found if os.path.exists(clip)]
 
 
@@ -53,7 +57,7 @@ def main() -> None:
     readings = listening.readings(args.work, here)
     voices = variants(args.out, args.work, label_of(args.checkpoint))
     if not voices:
-        raise SystemExit("No voice clips found (voicebank\\clips or qwen-test\\designed-voice.wav).")
+        raise SystemExit("No voice clips found (voicebank\\clips, qwen-test\\designed-voice.wav or narrators\\*\\voice.wav).")
     reader = styletts.Reader(checkpoint=args.checkpoint or None, device=args.device)
     summary = []
     for folder, clip in voices:

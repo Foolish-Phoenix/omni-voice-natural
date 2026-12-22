@@ -142,3 +142,18 @@ Out of memory in a trial: `BALAUR_STYLETTS_BATCH` / `BALAUR_STYLETTS_MAX_LEN` / 
 `BALAUR_POLISH_BATCH` / `BALAUR_POLISH_CROP` (sweep): set one in the PowerShell window first
 (`$env:BALAUR_STYLETTS_BATCH = '1'`) and run the stage again – the setup script passes them into the container. A changed training checkpoint needs
 `styletts\polish` deleted before the polish stages (its data is made from that checkpoint).
+
+## Narrator candidates: a sultry reader (2026-12-22)
+
+The user wants a sultry book reader. A sellable narrator can't be a real person's voice, so the candidates are designed
+from a description alone with Qwen3-TTS VoiceDesign (Apache 2.0; `balaur/narrator.py`, the Qwen image): three women,
+low, warm and unhurried – `sultry-velvet`, `sultry-smoky`, `sultry-honey`. Each gets a ten-second reference clip
+(`voice.wav` + `voice.txt`, what StyleTTS 2 takes as the voice) and reads the scene and the first passage.
+
+| Stage | What | Time |
+|---|---|---|
+| `-Stage narrator` | builds the Qwen image if needed (first time ~9 GB of models into `hf\`), designs the candidates into `narrators\<name>\` | ~10 min after the download |
+| `-Stage styletts-test` | now also reads with every candidate: `qwen-test\6-styletts-<model>-<candidate>` | minutes |
+
+Delete a candidate's folder to design it again. After training, `-Stage styletts-test -Name trained` reads with them
+through our model – the chosen one becomes the narrator's voice.

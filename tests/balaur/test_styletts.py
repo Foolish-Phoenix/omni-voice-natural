@@ -148,6 +148,15 @@ def test_listening_folders_name_the_model(tmp_path):
     assert styletts_test.label_of("") == "base"
 
 
+def test_listening_folders_include_every_narrator_candidate(tmp_path):
+    for candidate in ("sultry-velvet", "sultry-honey", "half-made"):
+        (tmp_path / "narrators" / candidate).mkdir(parents=True)
+    for candidate in ("sultry-velvet", "sultry-honey"):
+        (tmp_path / "narrators" / candidate / "voice.wav").write_bytes(b"x")
+    assert [f for f, _ in styletts_test.variants(str(tmp_path / "out"), str(tmp_path))] == \
+        ["6-styletts-base-sultry-honey", "6-styletts-base-sultry-velvet"]
+
+
 def _model_file(name: str, run: str, polish: str) -> subprocess.CompletedProcess:
     cmd = (f'RUN="{run}"; POLISH="{polish}"; source <(sed -n "/^trained()/,/^}}/p;/^model_file()/,/^}}/p" '
            f'"{SCRIPT}"); model_file "{name}"')

@@ -1,0 +1,95 @@
+"""Narrator candidates (Qwen3-TTS VoiceDesign, its own image balaur/qwen.Dockerfile): voices made from a description
+alone – no real person's voice, so one of them can become the sellable narrator. Each candidate gets a reference clip
+(voice.wav + voice.txt, what StyleTTS 2 takes as the voice) and reads the scene and the first passage, so the user can
+pick by ear. The StyleTTS listening test then reads with every candidate too (6-styletts-<model>-<candidate>).
+
+    python -m balaur.narrator --out /work/narrators
+
+  narrators/<candidate>/voice.wav     the reference clip (about ten seconds)
+  narrators/<candidate>/scene.wav …   the candidate reading the listening texts
+
+A file already there is kept (delete a candidate's folder to design it again; a new seed gives another take).
+"""
+
+import argparse
+import os
+
+import numpy as np
+
+from balaur import listening
+from balaur.qwen_test import DESIGN, LANGUAGE, SEED, _load, _read, missing
+
+# The user wants a sultry book reader (2026-12-22): a woman, low and warm, unhurried, intimate – an audiobook voice,
+# not a whisper and not theatrical
+CANDIDATES = {
+    "sultry-velvet": (
+        "A woman in her thirties with a low, velvety, sultry voice and a neutral American accent, reading a romance "
+        "novel aloud slowly and intimately, close to the microphone; warm and smooth, a little breathy, unhurried, "
+        "never theatrical, never whispering."),
+    "sultry-smoky": (
+        "A woman in her late thirties with a smoky, slightly husky, low alto voice and a neutral American accent, "
+        "narrating an audiobook in a slow, seductive, confident way; relaxed and warm, with soft breaths between "
+        "phrases, never cheerful, never over-enunciated."),
+    "sultry-honey": (
+        "A woman in her early thirties with a soft, warm, honeyed low voice and a gentle American accent, telling a "
+        "story quietly and sensually as if to one listener late at night; calm, slow and intimate, softly breathy, "
+        "not whispering, not theatrical."),
+}
+# What each candidate says for its clip (written for this): about ten seconds of plain narration
+REFERENCE_LINE = ("The candles had burned low by the time she finally looked up, and the quiet between them felt "
+                  "warmer than the fire.")
+# The listening texts each candidate reads: the scene and the first passage (enough to choose by)
+READINGS = 2
+
+
+def candidates(out: str, chosen: dict = CANDIDATES) -> list:
+    """(name, folder, description) for every candidate, in a fixed order."""
+    return [(name, os.path.join(out, name), text) for name, text in sorted(chosen.items())]
+
+
+def main() -> None:
+    import soundfile as sf
+    import torch
+
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--out", default="/work/narrators")
+    ap.add_argument("--work", default="/work")
+    ap.add_argument("--device", default="cuda:0", help="cpu for a slow check without a graphics card")
+    args = ap.parse_args()
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    readings = listening.readings(args.work, here)[:READINGS]
+    names = [n for n, _ in readings]
+    todo = [(n, folder, text) for n, folder, text in candidates(args.out)
+            if missing(args.out, n, names) or not os.path.exists(os.path.join(folder, "voice.wav"))]
+    if todo:
+        with torch.inference_mode():
+            model = _load(DESIGN, args.device)
+            for name, folder, text in todo:
+                os.makedirs(folder, exist_ok=True)
+
+                def design(words: str, text=text):
+                    wavs, rate = model.generate_voice_design(text=words, instruct=text, language=LANGUAGE)
+                    return wavs[0], rate
+
+                clip = os.path.join(folder, "voice.wav")
+                if not os.path.exists(clip):
+                    torch.manual_seed(SEED)
+                    audio, rate = design(REFERENCE_LINE)
+                    sf.write(clip, listening.trim(np.asarray(audio, dtype=np.float32).squeeze(), rate), rate)
+                    with open(os.path.join(folder, "voice.txt"), "w") as fh:
+                        fh.write(REFERENCE_LINE + "\n")
+                    with open(os.path.join(folder, "description.txt"), "w") as fh:
+                        fh.write(text + "\n")
+                    print(f"Designed: {name}", flush=True)
+                _read(args.out, name, readings, design)
+    # Every candidate, the ones made before included
+    summary = [line for name, _, _ in candidates(args.out) for line in _read(args.out, name, readings, None)]
+    with open(os.path.join(args.out, "summary.txt"), "w") as fh:
+        fh.write("\n".join(summary) + "\n")
+    print("\n".join(summary), flush=True)
+    print(f"Done - listen in {args.out}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
