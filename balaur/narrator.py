@@ -13,6 +13,7 @@ A file already there is kept (delete a candidate's folder to design it again; a 
 
 import argparse
 import os
+import re
 
 import numpy as np
 
@@ -61,8 +62,20 @@ CANDIDATES = {
 # What each candidate says for its clip (written for this): about ten seconds of plain narration
 REFERENCE_LINE = ("The candles had burned low by the time she finally looked up, and the quiet between them felt "
                   "warmer than the fire.")
+# Quotes and the narration around them are read as separate pieces: read whole, the narration took on the tone of
+# the dialogue it framed (the user, 2026-12-22). A quote keeps its marks; narration in between stands alone.
+# e.g. 'She smiled. “Come in,” she said, “quickly.”' -> She smiled. | “Come in,” | she said, | “quickly.”
+# regex101: https://regex101.com/?regex=%28%E2%80%9C%5B%5E%E2%80%9D%5D%2A%E2%80%9D%7C%22%5B%5E%22%5D%2A%22%29&testString=She%20smiled.%20%E2%80%9CCome%20in%2C%E2%80%9D%20she%20said%2C%20%E2%80%9Cquickly.%E2%80%9D&flavor=python
+QUOTE = re.compile(r'(“[^”]*”|"[^"]*")')
+# Between a quote and its narration: a short breath, not a paragraph's pause
+PIECE_GAP_S = 0.12
 # The listening texts each candidate reads: the scene and the first passage (enough to choose by)
 READINGS = 2
+
+
+def pieces(paragraph: str) -> list:
+    """A paragraph split into its quotes and the narration between them, in order, empty bits dropped."""
+    return [p.strip() for p in QUOTE.split(paragraph) if p.strip(" ,")]
 
 
 def candidates(out: str, chosen: dict = CANDIDATES) -> list:
@@ -115,8 +128,12 @@ def main() -> None:
                 prompt = model.create_voice_clone_prompt(ref_audio=os.path.join(folder, "voice.wav"), ref_text=words)
 
                 def clone(text: str, prompt=prompt):
-                    wavs, rate = model.generate_voice_clone(text=text, language=LANGUAGE, voice_clone_prompt=prompt)
-                    return wavs[0], rate
+                    parts, rate = [], 0
+                    for piece in pieces(text):
+                        wavs, rate = model.generate_voice_clone(text=piece, language=LANGUAGE, voice_clone_prompt=prompt)
+                        parts.append(listening.trim(np.asarray(wavs[0], dtype=np.float32).squeeze(), rate))
+                    gap = np.zeros(int(rate * PIECE_GAP_S), dtype=np.float32)
+                    return np.concatenate([x for part in parts for x in (part, gap)][:-1]), rate
 
                 _read(args.out, name, readings, clone)
             del model

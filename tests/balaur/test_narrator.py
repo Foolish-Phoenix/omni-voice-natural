@@ -23,3 +23,10 @@ def test_no_candidate_is_asked_to_be_breathy():
     for text in narrator.CANDIDATES.values():
         assert "breathy" not in text and "whisper" not in text and "barely audible breaths" in text
         assert "slow" not in text and "unhurried" not in text and "natural" in text
+
+
+def test_quotes_and_narration_are_read_apart():
+    assert narrator.pieces("She smiled. \u201cCome in,\u201d she said, \u201cquickly.\u201d") == \
+        ["She smiled.", "\u201cCome in,\u201d", "she said,", "\u201cquickly.\u201d"]
+    assert narrator.pieces('"Go," he said.') == ['"Go,"', "he said."]
+    assert narrator.pieces("No quotes at all.") == ["No quotes at all."]
