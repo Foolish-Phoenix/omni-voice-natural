@@ -267,9 +267,40 @@ def read_pieces(texts: list, items: list, voice_db: float) -> list:
     return [cap_pauses(a) for a in best]
 
 
+# Words Qwen says wrong, spelled the way they sound (the user, 2026-12-23: "Agatha" and "close"). More can go in
+# /data/say.json without a new build: {"Agatha": "Aggatha"} (whole words, case kept for the first letter).
+SAY = {"Agatha": "Aggatha"}
+SAY_FILE = os.path.join(DATA, "say.json")
+# "close" the verb (shut) sounds "cloze"; the adjective (near) stays: "close the door", "to close", "would close",
+# but "close to her", "so close", "came close behind" (example: "Close the door")
+CLOSE_VERB = re.compile(
+    r"\b(?:(?<=\bto )|(?<=\bwill )|(?<=\bwould )|(?<=\bcould )|(?<=\bshould )|(?<=\bcan )|(?<=\bmust )"
+    r"|(?<=\bmight )|(?<=\bdid )|(?<=\bdidn't )|(?<=\bdon't )|(?<=\bplease ))(close)\b(?! (?:to|by|enough)\b)"
+    r"|\b(close)(?= (?:the|a|an|his|her|its|their|my|your|our|it|them|him|me|us|this|that|these|those|both|one's)\b)",
+    re.IGNORECASE)
+
+
+def said(text: str) -> str:
+    """The text with words Qwen says wrong respelled (SAY and /data/say.json) and "close" the verb as "cloze"."""
+    words = dict(SAY)
+    try:
+        with open(SAY_FILE, encoding="utf-8") as fh:
+            words.update({str(k): str(v) for k, v in json.load(fh).items()})
+    except (OSError, ValueError, AttributeError):
+        pass
+    for word, sound in words.items():
+        text = re.sub(rf"\b{re.escape(word)}\b", lambda m, s=sound: s[0].upper() + s[1:] if m.group(0)[0].isupper()
+                      else s[0].lower() + s[1:], text, flags=re.IGNORECASE)
+
+    def verb(m):
+        word = m.group(1) or m.group(2)
+        return word[:-2] + ("ZE" if word.isupper() else "ze")
+    return CLOSE_VERB.sub(verb, text)
+
+
 def read(text: str, name: str) -> np.ndarray:
     items, voice_db = voice(name)
-    plan = units(text)
+    plan = units(said(text))
     audios = read_pieces([p for p, _ in plan], items, voice_db)
     parts = []
     for audio, (_, gap) in zip(audios, plan):
