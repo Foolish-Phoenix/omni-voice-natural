@@ -32,10 +32,11 @@ CANDIDATES = {
         "A woman in her late thirties with a smoky, slightly husky, low alto voice and a neutral American accent, "
         "narrating an audiobook in a slow, seductive, confident way; a firm, full chest voice with a rich clear "
         "tone, relaxed and warm, never cheerful, never over-enunciated."),
+    # The user (2026-12-22): very breathy and a tad slow – out go "quietly", "late at night" and "slow"
     "sultry-honey": (
         "A woman in her early thirties with a warm, honeyed low voice and a gentle American accent, telling a story "
-        "quietly and sensually as if to one listener late at night; a clear, rounded, resonant tone, calm, slow and "
-        "intimate, not theatrical."),
+        "sensually at a natural, easy audiobook pace; a clear, rounded, full-voiced and resonant tone, warm and "
+        "intimate, confident, not theatrical."),
     "sultry-midnight": (
         "A woman in her forties with a deep, warm alto voice and a neutral American accent, like a late-night radio "
         "host reading a novel; slow and low with a slight rasp, a full and grounded tone, relaxed pauses between "
