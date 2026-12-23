@@ -30,3 +30,11 @@ def test_quotes_and_narration_are_read_apart():
         ["She smiled.", "\u201cCome in,\u201d", "she said,", "\u201cquickly.\u201d"]
     assert narrator.pieces('"Go," he said.') == ['"Go,"', "he said."]
     assert narrator.pieces("No quotes at all.") == ["No quotes at all."]
+
+
+def test_candidates_read_the_romance_texts_with_dialogue():
+    names = [name for name, _ in narrator.READINGS]
+    assert names == ["romance-passage", "romance-scene"]
+    scene = dict(narrator.READINGS)["romance-scene"]
+    # the scene has quotes with narration between them, so the quote splitting is heard
+    assert any(len(narrator.pieces(p)) > 1 for p in scene)

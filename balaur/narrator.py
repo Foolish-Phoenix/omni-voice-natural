@@ -1,12 +1,13 @@
 """Narrator candidates (Qwen3-TTS VoiceDesign, its own image balaur/qwen.Dockerfile): voices made from a description
 alone – no real person's voice, so one of them can become the sellable narrator. Each candidate gets a reference clip
 (voice.wav + voice.txt, what StyleTTS 2 takes as the voice), designed once; Qwen's clone model then reads the scene and
-the first passage as a copy of that clip, so the voice stays the same throughout and the user can pick by ear. The StyleTTS listening test then reads with every candidate too (6-styletts-<model>-<candidate>).
+two romance texts written for this as a copy of that clip, so the voice stays the same throughout and the user can pick
+by ear. The StyleTTS listening test then reads with every candidate too (6-styletts-<model>-<candidate>).
 
     python -m balaur.narrator --out /work/narrators
 
   narrators/<candidate>/voice.wav     the reference clip (about ten seconds)
-  narrators/<candidate>/scene.wav …   the candidate reading the listening texts
+  narrators/<candidate>/romance-passage.wav, romance-scene.wav   the candidate reading them
 
 A file already there is kept (delete a candidate's folder to design it again; a new seed gives another take).
 """
@@ -69,8 +70,31 @@ REFERENCE_LINE = ("The candles had burned low by the time she finally looked up,
 QUOTE = re.compile(r'(“[^”]*”|"[^"]*")')
 # Between a quote and its narration: a short breath, not a paragraph's pause
 PIECE_GAP_S = 0.12
-# The listening texts each candidate reads: the scene and the first passage (enough to choose by)
-READINGS = 2
+# What each candidate reads: written for this (no one else's text), the kind of book a sultry narrator is for –
+# dark fantasy romance, sensual, not explicit. One narration only, one dialogue with narration between the quotes.
+ROMANCE_PASSAGE = [
+    "The storm had driven every other traveler from the road, so the inn was hers alone, or so she believed until "
+    "she saw him by the fire. He sat with his boots stretched toward the flames, a glass of dark wine forgotten in his "
+    "hand, watching her the way a wolf watches the edge of the forest. She should have taken her key and climbed the "
+    "stairs. Instead she crossed the room, aware of every step, of the rain still cooling on her skin, of the warmth "
+    "that rose to meet her long before she reached the hearth.",
+    "Up close he smelled of cedar smoke and cold iron. When he finally looked up, his eyes held the firelight like "
+    "something kept, and she felt the old, reckless pull she had sworn off a hundred times before.",
+]
+ROMANCE_SCENE = [
+    "\u201cYou\u2019re late,\u201d he said, without looking up from the fire.",
+    "She set her gloves on the table, one finger at a time. \u201cI wasn\u2019t aware I was expected.\u201d",
+    "\u201cYou\u2019re always expected.\u201d He turned then, and the light caught the scar along his jaw. "
+    "\u201cThat\u2019s the trouble with you.\u201d",
+    "\u201cIs it?\u201d She stepped closer, close enough to feel the heat coming off him. \u201cI thought the trouble "
+    "was that you keep waiting.\u201d",
+    "For a long moment he said nothing. Then he took her hand, turned it over, and pressed his lips to the inside of "
+    "her wrist, where her pulse betrayed her.",
+    "\u201cStay,\u201d he murmured. \u201cJust until the rain stops.\u201d",
+    "She glanced at the window, where the storm showed no sign of ending, and smiled. \u201cThen I suppose "
+    "I\u2019ll stay all night.\u201d",
+]
+READINGS = [("romance-passage", ROMANCE_PASSAGE), ("romance-scene", ROMANCE_SCENE)]
 
 
 def pieces(paragraph: str) -> list:
@@ -95,8 +119,7 @@ def main() -> None:
                     help="only each candidate's ten-second clip (quick on the CPU beside a training); readings later")
     args = ap.parse_args()
 
-    here = os.path.dirname(os.path.abspath(__file__))
-    readings = [] if args.clips_only else listening.readings(args.work, here)[:READINGS]
+    readings = [] if args.clips_only else READINGS
     names = [n for n, _ in readings]
     found = candidates(args.out)
     with torch.inference_mode():
