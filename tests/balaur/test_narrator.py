@@ -19,4 +19,7 @@ def test_descriptions_name_no_real_person():
 
 def test_no_candidate_is_asked_to_be_breathy():
     # The user found the first round too breathy (2026-12-22)
-    assert not any("breath" in text or "whisper" in text for text in narrator.CANDIDATES.values())
+    # (breaths only as quiet ones in a clean recording), and none at a slow pace
+    for text in narrator.CANDIDATES.values():
+        assert "breathy" not in text and "whisper" not in text and "barely audible breaths" in text
+        assert "slow" not in text and "unhurried" not in text and "natural" in text
