@@ -70,6 +70,9 @@ REFERENCE_LINE = ("The candles had burned low by the time she finally looked up,
 QUOTE = re.compile(r'(“[^”]*”|"[^"]*")')
 # Between a quote and its narration: a short breath, not a paragraph's pause
 PIECE_GAP_S = 0.12
+# A short speech tag stays with its quote, so the quote is said as the tag says ('"Stay," he murmured.' – read alone,
+# "Stay," came out shouted): one that follows the quote in lower case, or one that leads into it with a comma or colon
+TAG_WORDS = 8
 # What each candidate reads: written for this (no one else's text), the kind of book a sultry narrator is for –
 # dark fantasy romance, sensual, not explicit. One narration only, one dialogue with narration between the quotes.
 ROMANCE_PASSAGE = [
@@ -98,8 +101,22 @@ READINGS = [("romance-passage", ROMANCE_PASSAGE), ("romance-scene", ROMANCE_SCEN
 
 
 def pieces(paragraph: str) -> list:
-    """A paragraph split into its quotes and the narration between them, in order, empty bits dropped."""
-    return [p.strip() for p in QUOTE.split(paragraph) if p.strip(" ,")]
+    """A paragraph split into its quotes and the narration between them, in order, empty bits dropped; a short
+    speech tag is kept with the quote it belongs to."""
+    raw = [p.strip() for p in QUOTE.split(paragraph) if p.strip(" ,")]
+    out = []
+    for i, piece in enumerate(raw):
+        quoted = QUOTE.fullmatch(piece) is not None
+        short = len(piece.split()) <= TAG_WORDS
+        after_quote = out and QUOTE.match(out[-1]) is not None and not quoted and short and piece[0].islower()
+        if after_quote:
+            out[-1] = f"{out[-1]} {piece}"
+        elif quoted and out and QUOTE.match(out[-1]) is None and len(out[-1].split()) <= TAG_WORDS \
+                and out[-1].endswith((",", ":")):
+            out[-1] = f"{out[-1]} {piece}"
+        else:
+            out.append(piece)
+    return out
 
 
 def candidates(out: str, chosen: dict = CANDIDATES) -> list:
