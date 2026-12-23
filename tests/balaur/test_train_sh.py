@@ -262,8 +262,8 @@ def test_narrator_stage_runs_in_the_qwen_image_only():
     with open(ps1, encoding="utf-8") as fh:
         text = fh.read()
     assert "'narrator'" in text[text.index("[ValidateSet("):text.index("[string]$Stage")]
-    assert "} elseif ($Stage -ne 'narrator') {\n  Step 'Building the training image" in text
-    assert "if ($Stage -in 'qwen', 'narrator') {\n  Step 'Building the Qwen3-TTS image" in text
+    assert "} elseif ($Stage -notin 'narrator', 'qwen-server') {\n  Step 'Building the training image" in text
+    assert "if ($Stage -in 'qwen', 'narrator', 'qwen-server') {\n  Step 'Building the Qwen3-TTS image" in text
     assert '$QwenImage python -m balaur.narrator --out /work/narrators' in text
 
 
@@ -293,3 +293,12 @@ def test_narrator_clips_on_the_cpu_leave_the_training_alone():
     cpu_run = text[text.index("} elseif ($cpuOnly) {"):text.index("} elseif ($Stage -eq 'narrator') {")]
     assert "--gpus" not in cpu_run
     assert "$Remote/narrators" in text
+
+
+def test_the_qwen_reader_takes_omnivoices_place_and_steps_aside_for_training():
+    with open(os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1"), encoding="utf-8") as fh:
+        ps1 = fh.read()
+    assert "'qwen-server'" in ps1 and "-p 4124:4124" in ps1 and "balaur.qwen_server:app" in ps1
+    assert "docker stop balaur-omnivoice balaur-qwen" in ps1      # a training frees the card of either reader
+    stage = ps1.split("if ($Stage -eq 'qwen-server')")[1].split("exit 0")[0]
+    assert "C:" not in stage and "balaur-lyra-run" in stage        # nothing on C:, never beside a training

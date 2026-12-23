@@ -8,6 +8,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends libsndfile1 ffm
 # CUDA comes inside the torch wheels; the PC only needs a current NVIDIA driver
 RUN pip install torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cu128
 RUN pip install qwen-tts==0.1.1 "tokenizers>=0.22.0,<=0.23.0"
+# the book reader's web side (balaur/qwen_server.py)
+RUN pip install fastapi==0.115.6 "uvicorn==0.34.0" python-multipart==0.0.20
 WORKDIR /src
 COPY balaur ./balaur
 CMD ["python", "-m", "balaur.qwen_test", "--help"]

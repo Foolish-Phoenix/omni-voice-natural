@@ -1,0 +1,43 @@
+import numpy as np
+
+from balaur import qwen_server as qs
+
+RATE = qs.RATE
+
+
+def tone(seconds, amp=0.3, hz=180):
+    t = np.arange(int(RATE * seconds)) / RATE
+    return (amp * np.sin(2 * np.pi * hz * t)).astype(np.float32)
+
+
+def test_quotes_tags_and_long_pieces_become_units():
+    got = qs.units('She smiled. "Stay," he murmured. "Just until the rain stops."')
+    assert got == [("She smiled.", qs.PIECE_GAP_S), ('"Stay," he murmured. "Just until the rain stops."', 0.0)]
+    long = " ".join(["This is one quite ordinary sentence of the story."] * 8)
+    parts = qs.units(long, limit=120)
+    assert len(parts) > 1 and all(len(p) <= 120 for p, _ in parts)
+    assert [g for _, g in parts][:-1] == [qs.SENTENCE_GAP_S] * (len(parts) - 1) and parts[-1][1] == 0.0
+    assert qs.units("   ") == []
+
+
+def test_long_pauses_are_shortened_short_ones_kept():
+    audio = np.concatenate([tone(1), np.zeros(int(RATE * 1.2), np.float32), tone(1),
+                            np.zeros(int(RATE * 0.3), np.float32), tone(1)])
+    out = qs.cap_pauses(audio)
+    assert abs((len(audio) - len(out)) / RATE - (1.2 - qs.MAX_PAUSE_S)) < 0.05
+
+
+def test_a_shouted_or_stumbling_take_is_at_fault():
+    text = "one two three four five six seven eight nine ten eleven twelve"
+    calm = tone(4)
+    voice_db = qs.loudness(calm)
+    assert qs.fault(text, calm, voice_db) == 0
+    assert qs.fault(text, tone(4, amp=0.95), voice_db) > 0          # about 10 dB louder: shouted
+    gap = np.concatenate([tone(2), np.zeros(int(RATE * 2.5), np.float32), tone(2)])
+    assert qs.fault(text, gap, voice_db) > 0                         # a 2.5 s stumble
+    assert qs.fault(text, tone(12), voice_db) > 0                    # 60 wpm: far too slow
+
+
+def test_the_narrator_stands_in_for_lyra():
+    assert qs.wanted("lyra-ov") == qs.NARRATOR
+    assert qs.wanted("bank-f12") == "bank-f12"

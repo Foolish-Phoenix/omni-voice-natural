@@ -53,7 +53,7 @@
 # No positional parameters: a stray word (the 1500 of -Blend 1000 1500) must not become -Dir
 [CmdletBinding(PositionalBinding = $false)]
 param(
-  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen', 'narrator', 'fantasy', 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish', 'styletts-long-trial', 'styletts-long', 'previews-setup')][string]$Stage = 'trial',
+  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen', 'narrator', 'fantasy', 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish', 'styletts-long-trial', 'styletts-long', 'previews-setup', 'qwen-server')][string]$Stage = 'trial',
   [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
   [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
   [int]$Checkpoint = 0,
@@ -174,16 +174,50 @@ if ($Stage -in $StyleStages) {
   Step 'Building the StyleTTS 2 image (the first build downloads a few GB)'
   docker build -f (Join-Path $src 'balaur\styletts.Dockerfile') -t $StyleImage $src
   if ($LASTEXITCODE -ne 0) { Stop-With 'Building the StyleTTS 2 image failed - send Claude the lines above.' }
-} elseif ($Stage -ne 'narrator') {
+} elseif ($Stage -notin 'narrator', 'qwen-server') {
   Step 'Building the training image (the first build downloads a few GB)'
   docker build -f (Join-Path $src 'balaur\Dockerfile') -t $Image $src
   if ($LASTEXITCODE -ne 0) { Stop-With 'Building the image failed - send Claude the lines above.' }
 }
 $QwenImage = 'balaur-qwen-test'
-if ($Stage -in 'qwen', 'narrator') {
+if ($Stage -in 'qwen', 'narrator', 'qwen-server') {
   Step 'Building the Qwen3-TTS image (the first build downloads a few GB)'
   docker build -f (Join-Path $src 'balaur\qwen.Dockerfile') -t $QwenImage $src
   if ($LASTEXITCODE -ne 0) { Stop-With 'Building the Qwen image failed - send Claude the lines above.' }
+}
+
+# The book reader on Qwen3-TTS (balaur/qwen_server.py): velvet reads the books, in OmniVoice's place on port 4124 (the
+# same firewall rule: the Balaur server only). OmniVoice is stopped and stays installed; back to it:
+#   docker stop balaur-qwen; docker start balaur-omnivoice   (and BOOK_OMNIVOICE_MODEL back on the server)
+if ($Stage -eq 'qwen-server') {
+  Step 'Running: the Qwen book reader (velvet)'
+  if (docker ps -q -f 'name=^balaur-lyra-run$') { Stop-With 'A training is using the card (balaur-lyra-run) - start the reader once it has finished.' }
+  $home_ = Split-Path $Dir -Parent
+  $data = Join-Path $home_ 'qwen-server'
+  $velvet = Join-Path $data 'voices\velvet'
+  if (-not (Test-Path (Join-Path $velvet 'voice.wav'))) {
+    $from = @((Join-Path $home_ 'voices\velvet'), (Join-Path $Dir 'narrators\sultry-velvet')) | Where-Object { Test-Path (Join-Path $_ 'voice.wav') } | Select-Object -First 1
+    if (-not $from) { Stop-With "No velvet sample found (E:\Balaur\voices\velvet or $Dir\narrators\sultry-velvet) - run -Stage narrator first." }
+    New-Item -ItemType Directory -Force -Path $velvet | Out-Null
+    Copy-Item (Join-Path $from 'voice.wav'), (Join-Path $from 'voice.txt') $velvet
+    Write-Host "Velvet's sample copied from $from"
+  }
+  $bank = Join-Path $Dir 'voicebank'
+  New-Item -ItemType Directory -Force -Path $bank, (Join-Path $Dir 'hf') | Out-Null
+  docker stop balaur-omnivoice *> $null
+  docker rm -f balaur-qwen *> $null
+  docker run -d --name balaur-qwen --restart unless-stopped --gpus all -p 4124:4124 -v "${data}:/data" -v "${bank}:/bank:ro" -v "$(Join-Path $Dir 'hf'):/work/hf" $QwenImage uvicorn balaur.qwen_server:app --host 0.0.0.0 --port 4124 | Out-Null
+  if ($LASTEXITCODE -ne 0) { Stop-With 'The Qwen reader did not start - send Claude the lines above.' }
+  $ready = $false
+  foreach ($i in 1..60) {
+    Start-Sleep -Seconds 10
+    try { $h = Invoke-RestMethod -Uri 'http://127.0.0.1:4124/health' -TimeoutSec 5 } catch { continue }
+    if ($h.status -eq 'ready') { $ready = $true; break }
+    if ($h.status -eq 'failed') { break }
+  }
+  if (-not $ready) { docker logs --tail 30 balaur-qwen; Stop-With 'The Qwen reader did not get ready - send Claude the lines above.' }
+  Write-Host "`nVelvet reads on port 4124 (container balaur-qwen, starts with Docker). On the Balaur server's .env:`n  BOOK_OMNIVOICE_MODEL=qwen-velvet`nthen restart the channel. Back to Lyra: docker stop balaur-qwen; docker start balaur-omnivoice." -ForegroundColor Green
+  exit 0
 }
 
 if ($Stage -eq 'fantasy') {
@@ -203,9 +237,9 @@ if ($cpuOnly) {
 Step 'Graphics card'
 # Lyra's reading and training do not fit on the card together. Remember whether it was running, so it is only
 # started again then (the user sometimes stops it on purpose to use Chatterbox).
-$wasReading = [bool](docker ps -q -f name=^balaur-omnivoice$)
-function Restore-Reading { if ($wasReading) { docker start balaur-omnivoice *> $null; Write-Host "Lyra's reading (OmniVoice) is running again." } }
-docker stop balaur-omnivoice *> $null
+$readers = @('balaur-omnivoice', 'balaur-qwen' | Where-Object { docker ps -q -f "name=^$_$" })
+function Restore-Reading { foreach ($r in $readers) { docker start $r *> $null; Write-Host "The book reader ($r) is running again." } }
+docker stop balaur-omnivoice balaur-qwen *> $null
 Start-Sleep -Seconds 3
 $free = [int](nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits | Select-Object -First 1)
 if ($free -lt $NeedMiB) {

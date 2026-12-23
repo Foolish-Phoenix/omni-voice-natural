@@ -189,3 +189,17 @@ low, warm and unhurried – `sultry-velvet`, `sultry-smoky`, `sultry-honey`. Eac
 
 Delete a candidate's folder to design it again. After training, `-Stage styletts-test -Name trained` reads with them
 through our model – the chosen one becomes the narrator's voice.
+
+## The Qwen book reader: velvet (2026-12-23)
+The user preferred Qwen3-TTS reading the designed voice velvet over every OmniVoice Lyra and over StyleTTS, so it reads
+the books without any training: `-Stage qwen-server` runs `balaur/qwen_server.py` in the Qwen image as container
+`balaur-qwen` on port 4124, in OmniVoice's place (same requests, same firewall rule; OmniVoice is stopped, not
+removed). Velvet's sample is copied to `E:\Balaur\qwen-server\voices\velvet` (from `E:\Balaur\voices\velvet` or
+`narrators\sultry-velvet`); more clips of her in `voices\velvet\extra\` steady her voice (speaker embeddings averaged
+with the sample's, after Baseten's Qwen3-TTS write-up). Cast characters read with the voice bank's clips
+(`voicebank\clips`, read-only). Each request: quotes and narration apart (a short tag stays with its quote), pieces
+over 260 characters split at sentence ends, each piece read up to 3 times until its pace is 100–240 wpm, no gap
+over 1.5 s and not 6 dB louder than her sample (shouted); pauses over 0.5 s are shortened. The Balaur server needs
+`BOOK_OMNIVOICE_MODEL=qwen-velvet` (it then sends names as plain words, not OmniVoice's sound codes). A training stage
+stops whichever reader runs and starts it again afterwards. Back to Lyra: `docker stop balaur-qwen; docker start
+balaur-omnivoice`.
