@@ -231,7 +231,7 @@ if ($Stage -eq 'qwen-server') {
   New-Item -ItemType Directory -Force -Path $bank, (Join-Path $Dir 'hf') | Out-Null
   docker stop balaur-omnivoice *> $null
   docker rm -f balaur-qwen *> $null
-  docker run -d --name balaur-qwen --restart unless-stopped --gpus all -p 4124:4124 -e QWEN_BATCH -v "${data}:/data" -v "${bank}:/bank:ro" -v "$(Join-Path $Dir 'hf'):/work/hf" $QwenImage uvicorn balaur.qwen_server:app --host 0.0.0.0 --port 4124 | Out-Null
+  docker run -d --name balaur-qwen --restart unless-stopped --gpus all -p 4124:4124 -e QWEN_BATCH -e QWEN_MODE -v "${data}:/data" -v "${bank}:/bank:ro" -v "$(Join-Path $Dir 'hf'):/work/hf" $QwenImage uvicorn balaur.qwen_server:app --host 0.0.0.0 --port 4124 | Out-Null
   if ($LASTEXITCODE -ne 0) { Stop-With 'The Qwen reader did not start - send Claude the lines above.' }
   $ready = $false
   foreach ($i in 1..60) {
@@ -354,7 +354,7 @@ switch ($Stage) {
   'voices' { Write-Host "`nDone. Listen to the files in $Dir\voices-test." -ForegroundColor Green }
   'qwen' { Write-Host "`nDone. Listen in $Dir\qwen-test: 0-$Name (Lyra now), 1-qwen-clone, 2-qwen-designed, 3-qwen-designed-clone - the same file names in each; summary.txt has lengths and pace." -ForegroundColor Green }
   'velvet-clips' { Write-Host "`nDone. Listen in $Dir\velvet-clips (also on Drive, 'velvet-clips'); summary.txt has pace, pauses and phrase ends. Then -Stage velvet-pick -Name <the one you like, e.g. road-2>." -ForegroundColor Green }
-  'velvet-compare' { Write-Host "`nDone. Listen to 1-now, 2-paragraphs and 3-quotes in $Dir\velvet-compare (also on Drive, 'velvet-compare'), and tell Claude which reads best." -ForegroundColor Green }
+  'velvet-compare' { Write-Host "`nDone. Listen to 1-now (the earlier way), 2-lean (the new reader) and 3-quotes in $Dir\velvet-compare (also on Drive, 'velvet-compare'), and tell Claude which reads best." -ForegroundColor Green }
   'velvet-lively' { Write-Host "`nDone. Listen to the lively-* and design-* takes in $Dir\velvet-clips (also on Drive, 'velvet-clips'); summary-lively.txt has pitch range (more = livelier) and likeness to her (below about 0.85 she is someone else). Then -Stage velvet-pick -Name <e.g. lively-dare-2>." -ForegroundColor Green }
   'narrator' { Write-Host "`nDone. Listen in $Dir\narrators: each candidate's voice.wav, scene.wav and passage-1.wav. Delete a folder to design that one again. Then -Stage styletts-test reads with each of them (6-styletts-*)." -ForegroundColor Green }
   'styletts-test' { Write-Host "`nDone. Listen to the 4-styletts-* and 5-styletts-* folders in $Dir\qwen-test (summary-styletts-*.txt has pace)." -ForegroundColor Green }

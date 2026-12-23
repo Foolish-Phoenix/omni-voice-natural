@@ -93,3 +93,38 @@ def test_a_shortened_pause_dips_to_silence_at_its_cut():
     assert len(out) < len(audio) - rate
     quiet = out[int(0.8 * rate):int(0.95 * rate)]
     assert np.abs(np.diff(quiet)).max() < 0.004
+
+
+def test_lean_reads_a_request_in_one_go_quotes_and_all():
+    text = "\u201cStay,\u201d she said softly. He did not move,  and the room went quiet."
+    assert qs.lean_units(text) == [("\u201cStay,\u201d she said softly. He did not move, and the room went quiet.", 0.0)]
+    long = " ".join(["The road wound down through the dark pines, narrow and slow."] * 20)
+    parts = qs.lean_units(long)
+    assert len(parts) > 1 and all(len(p) <= qs.LEAN_MAX_CHARS for p, _ in parts)
+    assert parts[-1][1] == 0.0 and all(g == qs.LEAN_GAP_S for _, g in parts[:-1])
+
+
+def test_lean_reads_once_unless_broken_and_keeps_her_ending():
+    calls = []
+    rate = qs.RATE
+
+    class Fake:
+        def generate_voice_clone(self, text, language, voice_clone_prompt):
+            calls.append(list(text))
+            t = np.arange(int(rate * 3)) / rate
+            # three seconds of voice, a soft tail, then silence
+            wav = np.where(t < 2.5, 0.3 * np.sin(2 * np.pi * 200 * t), 0.0).astype(np.float32)
+            wav[int(2.5 * rate):int(2.6 * rate)] = 0.01
+            return [wav for _ in text], rate
+
+    qs.state["model"] = Fake()
+    text = "She walked slowly down the long road toward the quiet house."  # 11 words in 2.6 s: a normal pace
+    out = qs.read_pieces([text], ["prompt"], qs.loudness(np.full(rate, 0.3)), lean=True)
+    assert calls == [[text]]                                     # one take: nothing plainly wrong
+    assert len(out[0]) / rate >= 2.6 + qs.EDGE_END_S - 0.05     # her ending and a little after it kept
+    assert abs(out[0][-1]) < 1e-3                                # faded out
+    qs.state["model"] = None
+
+
+def test_lean_is_the_default_mode():
+    assert qs.MODE == "lean"

@@ -7,9 +7,11 @@ The page is a text file the user pastes from a book (paragraphs apart by a blank
 the reader's own (/data/voices/velvet with its extra/ clips, /data/say.json), so each way differs only in how the text
 is cut up:
 
-  1-now.wav          as the reader does it now: quotes apart from narration, long stretches split at sentence ends,
+  1-now.wav          as the reader did it until 2026-12-23 (QWEN_MODE=pieces): quotes apart from narration, long stretches split at sentence ends,
                      up to TAKES takes of each piece (the cleanest by pace, gaps and loudness), pauses capped
-  2-paragraphs.wav   each paragraph in one go, one take, nothing cut (like the passages of the day before)
+  2-lean.wav         the lean reader (the reader's default since 2026-12-23): each paragraph in one go, quotes and
+                     all, like the passages of the day before; a second take only for a plainly broken one, only
+                     pauses over LEAN_MAX_PAUSE_S shortened, her endings kept
   3-quotes.wav       each paragraph with only its quotes apart (short tags kept with them), one take, nothing cut
   summary.txt        length, pace, the longest pause and the phrase-end fall of each
 
@@ -28,7 +30,7 @@ from balaur.narrator import pieces
 
 PARAGRAPH_S = 0.5   # the server's pause between paragraphs (BOOK_PARAGRAPH_PAUSE_S)
 SEED = 2468
-WAYS = ("1-now", "2-paragraphs", "3-quotes")
+WAYS = ("1-now", "2-lean", "3-quotes")
 
 
 def paragraphs(text: str) -> list:
@@ -38,8 +40,8 @@ def paragraphs(text: str) -> list:
 
 def plan(way: str, paragraph: str) -> list:
     """(text, gap after it) for one paragraph read `way`."""
-    if way == "2-paragraphs":
-        return [(paragraph, 0.0)]
+    if way == "2-lean":
+        return qs.lean_units(paragraph)
     if way == "3-quotes":
         parts = pieces(paragraph)
         return [(p, qs.PIECE_GAP_S if i + 1 < len(parts) else 0.0) for i, p in enumerate(parts)]
@@ -58,7 +60,10 @@ def read_way(way: str, page: list, items: list, voice_db: float) -> np.ndarray:
     for n, paragraph in enumerate(page):
         steps = plan(way, qs.said(paragraph))
         texts = [t for t, _ in steps]
-        audios = qs.read_pieces(texts, items, voice_db) if way == "1-now" else once(texts, items)
+        if way == "3-quotes":
+            audios = once(texts, items)
+        else:
+            audios = qs.read_pieces(texts, items, voice_db, lean=way == "2-lean")
         for audio, (_, gap) in zip(audios, steps):
             parts.append(audio)
             if gap:

@@ -19,16 +19,20 @@ def test_each_way_cuts_the_text_differently_and_reads_it():
     class Fake:
         def generate_voice_clone(self, text, language, voice_clone_prompt):
             calls.append(list(text))
-            t = np.arange(qs.RATE) / qs.RATE
-            return [0.3 * np.sin(2 * np.pi * 200 * t) for _ in text], qs.RATE
+            # a reader's pace: 0.4 s a word
+            waves = []
+            for line in text:
+                t = np.arange(int(qs.RATE * 0.4 * len(line.split()))) / qs.RATE
+                waves.append(0.3 * np.sin(2 * np.pi * 200 * t))
+            return waves, qs.RATE
 
     qs.state["model"] = Fake()
     page = vc.paragraphs(PAGE)
-    whole = vc.read_way("2-paragraphs", page, ["prompt"], qs.loudness(np.full(qs.RATE, 0.3)))
+    whole = vc.read_way("2-lean", page, ["prompt"], qs.loudness(np.full(qs.RATE, 0.3)))
     assert calls == [["Aggatha shut the door."],
                      ["\u201cStay,\u201d she said softly. He did not move, and the room went quiet."], ["The end."]]
-    # three one-second readings and two paragraph pauses
-    assert abs(len(whole) / qs.RATE - (3 + 2 * vc.PARAGRAPH_S)) < 0.3
+    # 4 + 13 + 2 words at 0.4 s, her endings and two paragraph pauses
+    assert abs(len(whole) / qs.RATE - (19 * 0.4 + 2 * vc.PARAGRAPH_S)) < 0.8
     assert len(vc.plan("3-quotes", page[1])) == 2
     assert vc.plan("1-now", page[1]) == qs.units(page[1])
     qs.state["model"] = None

@@ -59,6 +59,18 @@ SHOUT_DB = 6.0            # louder than the voice's sample by this much: shouted
 PIECE_GAP_S = 0.12        # between a quote and its narration
 SENTENCE_GAP_S = 0.3      # between two parts of a split piece
 MAX_INPUT_CHARS = 3000
+# How a request is read. "lean" (default, 2026-12-23): like the test passages the user liked - each request in one go
+# (only past LEAN_MAX_CHARS split at sentence ends), quotes left in their paragraph, one take unless it is plainly broken,
+# only overlong pauses shortened. "pieces": the earlier way (quotes apart, sentences split, three takes, pauses capped).
+MODE = os.environ.get("QWEN_MODE", "lean").strip().lower()
+LEAN_MAX_CHARS = 700      # about 45 s; the server sends a paragraph (or up to its chunk size) at a time
+LEAN_GAP_S = 0.35         # between two parts of an overlong request, at a sentence end
+LEAN_TAKES = 2            # a second reading only for a broken take
+LEAN_MIN_WPM, LEAN_MAX_WPM = 70, 300   # plainly broken: far too slow (stalled) or far too fast (skipped words)
+LEAN_MAX_GAP_S = 2.0      # a silence this long inside a reading: a stall
+LEAN_MAX_PAUSE_S = 1.2    # only pauses longer than this are shortened
+EDGE_END_S = 0.15         # silence kept after the last word, so she ends the way she ends
+EDGE_FADE_IN_S, EDGE_FADE_OUT_S = 0.01, 0.03
 MAX_CLIP_BYTES = 10_000_000
 MAX_REF_TEXT_CHARS = 600
 MAX_BANK_TEXT = 200
@@ -98,6 +110,41 @@ def units(text: str, limit: int = MAX_PIECE_CHARS) -> list:
             parts.append(current)
         out += [(p, SENTENCE_GAP_S) for p in parts[:-1]] + [(parts[-1], PIECE_GAP_S)]
     return [(p, gap) for p, gap in out[:-1]] + [(out[-1][0], 0.0)] if out else []
+
+
+def lean_units(text: str, limit: int = LEAN_MAX_CHARS) -> list:
+    """(part, gap after it) for a request read lean: all of it in one go, or past `limit` split at sentence ends."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return [(text, 0.0)] if text else []
+    parts, current = [], ""
+    for sentence in SENTENCE_END.split(text):
+        if current and len(current) + 1 + len(sentence) > limit:
+            parts.append(current)
+            current = sentence
+        else:
+            current = f"{current} {sentence}".strip()
+    if current:
+        parts.append(current)
+    return [(p, LEAN_GAP_S) for p in parts[:-1]] + [(parts[-1], 0.0)]
+
+
+def soft_edges(audio: np.ndarray, rate: int = RATE) -> np.ndarray:
+    """The reading without the silence at its edges, keeping EDGE_END_S after her last word, faded in and out."""
+    db = frame_db(audio, rate)
+    hop = int(rate * HOP_S)
+    loud = np.flatnonzero(db > listening.QUIET_DB)
+    if len(loud) == 0:
+        return audio
+    start = max(0, loud[0] * hop - int(rate * listening.MARGIN_S))
+    end = min(len(audio), (loud[-1] + 1) * hop + int(rate * EDGE_END_S))
+    out = np.array(audio[start:end], dtype=np.float32)
+    n_in, n_out = min(int(rate * EDGE_FADE_IN_S), len(out) // 2), min(int(rate * EDGE_FADE_OUT_S), len(out) // 2)
+    if n_in:
+        out[:n_in] *= np.linspace(0, 1, n_in, endpoint=False)
+    if n_out:
+        out[-n_out:] *= np.linspace(1, 0, n_out, endpoint=False)
+    return out
 
 
 def frame_db(audio: np.ndarray, rate: int = RATE) -> np.ndarray:
@@ -151,6 +198,20 @@ def fault(text: str, audio: np.ndarray, voice_db: float, rate: int = RATE) -> fl
     off = max(0.0, MIN_WPM - wpm, wpm - MAX_WPM) / 20 if words >= 4 else 0.0
     gaps = [(e - s) * HOP_S for s, e in phrase_end.pauses(audio / (np.abs(audio).max() + 1e-9), rate)]
     off += max(0.0, max(gaps, default=0.0) - MAX_GAP_S)
+    off += max(0.0, loudness(audio, rate) - voice_db - SHOUT_DB) / 3
+    return off
+
+
+def lean_fault(text: str, audio: np.ndarray, voice_db: float, rate: int = RATE) -> float:
+    """0 unless the take is plainly broken: stalled or rushed far past a reader's pace, a long silence, shouted."""
+    seconds = len(audio) / rate
+    if seconds <= 0:
+        return 100.0
+    words = len(WORD.findall(text))
+    wpm = words / seconds * 60
+    off = max(0.0, LEAN_MIN_WPM - wpm, wpm - LEAN_MAX_WPM) / 20 if words >= 6 else 0.0
+    gaps = [(e - s) * HOP_S for s, e in phrase_end.pauses(audio / (np.abs(audio).max() + 1e-9), rate)]
+    off += max(0.0, max(gaps, default=0.0) - LEAN_MAX_GAP_S)
     off += max(0.0, loudness(audio, rate) - voice_db - SHOUT_DB) / 3
     return off
 
@@ -252,13 +313,15 @@ def voice(name: str):
     return voices[name]
 
 
-def read_pieces(texts: list, items: list, voice_db: float) -> list:
+def read_pieces(texts: list, items: list, voice_db: float, lean: bool = False) -> list:
     """Each piece read in one pass on the card together (much faster than one by one); the pieces at fault are read
-    again together, up to TAKES passes; the cleanest take of each is kept, its long pauses shortened."""
+    again together, up to TAKES passes; the cleanest take of each is kept, its long pauses shortened. `lean`: only
+    plainly broken takes are read again (LEAN_TAKES), only overlong pauses shortened, her endings kept."""
+    takes, judge = (LEAN_TAKES, lean_fault) if lean else (TAKES, fault)
     best = [None] * len(texts)
     faults = [None] * len(texts)
     todo = list(range(len(texts)))
-    for take in range(TAKES):
+    for take in range(takes):
         if not todo:
             break
         wavs, rate = [], RATE
@@ -269,17 +332,18 @@ def read_pieces(texts: list, items: list, voice_db: float) -> list:
             wavs += list(got)
         again = []
         for i, wav in zip(todo, wavs):
-            audio = listening.trim(np.asarray(wav, dtype=np.float32).squeeze(), rate)
-            off = fault(texts[i], audio, voice_db, rate)
+            raw = np.asarray(wav, dtype=np.float32).squeeze()
+            audio = soft_edges(raw, rate) if lean else listening.trim(raw, rate)
+            off = judge(texts[i], audio, voice_db, rate)
             if faults[i] is None or off < faults[i]:
                 best[i], faults[i] = audio, off
             if off > 0:
                 again.append(i)
-        if again and take + 1 < TAKES:
+        if again and take + 1 < takes:
             log.info("Pass %d: %d of %d pieces read again (%s)", take + 1, len(again), len(texts),
                      ", ".join(f"{texts[i][:24]!r} {faults[i]:.1f}" for i in again[:3]))
         todo = again
-    return [cap_pauses(a) for a in best]
+    return [cap_pauses(a, longest=LEAN_MAX_PAUSE_S) if lean else cap_pauses(a) for a in best]
 
 
 # Words Qwen says wrong, spelled the way they sound (the user, 2026-12-23: "Agatha" and "close"). More can go in
@@ -320,8 +384,9 @@ def said(text: str) -> str:
 
 def read(text: str, name: str) -> np.ndarray:
     items, voice_db = voice(name)
-    plan = units(said(text))
-    audios = read_pieces([p for p, _ in plan], items, voice_db)
+    lean = MODE != "pieces"
+    plan = lean_units(said(text)) if lean else units(said(text))
+    audios = read_pieces([p for p, _ in plan], items, voice_db, lean=lean)
     parts = []
     for audio, (_, gap) in zip(audios, plan):
         parts.append(audio)
