@@ -41,3 +41,20 @@ def test_a_shouted_or_stumbling_take_is_at_fault():
 def test_the_narrator_stands_in_for_lyra():
     assert qs.wanted("lyra-ov") == qs.NARRATOR
     assert qs.wanted("bank-f12") == "bank-f12"
+
+
+def test_pieces_are_read_together_and_only_faulty_ones_again():
+    calls = []
+
+    class Fake:
+        def generate_voice_clone(self, text, language, voice_clone_prompt):
+            calls.append(list(text))
+            # the second piece is shouted the first time only
+            loud = [0.95 if (t == "two" and len(calls) == 1) else 0.3 for t in text]
+            return [tone(2, amp=a) for a in loud], RATE
+
+    qs.state["model"] = Fake()
+    out = qs.read_pieces(["one", "two", "three"], ["prompt"], qs.loudness(tone(2)))
+    assert calls == [["one", "two", "three"], ["two"]]
+    assert len(out) == 3
+    qs.state["model"] = None

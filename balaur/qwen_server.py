@@ -11,7 +11,8 @@ so the server needs only BOOK_OMNIVOICE_MODEL=qwen-velvet in its .env:
 Every request is read the way the user's listening chose (2026-12-23): Qwen's Base model copies the voice's sample
 (velvet: designed by Qwen VoiceDesign – no real person, Apache-2.0 model, so sellable); quotes and the narration
 around them are read as separate pieces, a short speech tag stays with its quote; each piece is checked (pace, a gap
-over MAX_GAP_S, much louder than the voice's sample = shouted) and read again up to TAKES times; pauses inside a
+over MAX_GAP_S, much louder than the voice's sample = shouted) and read again up to TAKES times – all pieces of a
+request in one pass on the card, the ones at fault together again; pauses inside a
 piece longer than MAX_PAUSE_S are shortened to it. The Balaur server then checks the words with Whisper itself.
 
 The narrator's voice: the server asks for Lyra's voice name ("lyra-ov"); QWEN_STAND_IN maps it to QWEN_NARRATOR.
@@ -234,26 +235,40 @@ def voice(name: str):
     return voices[name]
 
 
-def read_piece(text: str, items: list, voice_db: float) -> np.ndarray:
-    """The cleanest of up to TAKES readings of one piece, its long pauses shortened."""
-    best, best_fault = None, None
+def read_pieces(texts: list, items: list, voice_db: float) -> list:
+    """Each piece read in one pass on the card together (much faster than one by one); the pieces at fault are read
+    again together, up to TAKES passes; the cleanest take of each is kept, its long pauses shortened."""
+    best = [None] * len(texts)
+    faults = [None] * len(texts)
+    todo = list(range(len(texts)))
     for take in range(TAKES):
-        wavs, rate = state["model"].generate_voice_clone(text=text, language=LANGUAGE, voice_clone_prompt=items)
-        audio = listening.trim(np.asarray(wavs[0], dtype=np.float32).squeeze(), rate)
-        off = fault(text, audio, voice_db, rate)
-        if best_fault is None or off < best_fault:
-            best, best_fault = audio, off
-        if off == 0:
+        if not todo:
             break
-        log.info("Take %d of %r: fault %.2f – read again", take + 1, text[:40], off)
-    return cap_pauses(best)
+        batch = [texts[i] for i in todo]
+        wavs, rate = state["model"].generate_voice_clone(text=batch, language=LANGUAGE,
+                                                         voice_clone_prompt=items * len(batch))
+        again = []
+        for i, wav in zip(todo, wavs):
+            audio = listening.trim(np.asarray(wav, dtype=np.float32).squeeze(), rate)
+            off = fault(texts[i], audio, voice_db, rate)
+            if faults[i] is None or off < faults[i]:
+                best[i], faults[i] = audio, off
+            if off > 0:
+                again.append(i)
+        if again and take + 1 < TAKES:
+            log.info("Pass %d: %d of %d pieces read again (%s)", take + 1, len(again), len(texts),
+                     ", ".join(f"{texts[i][:24]!r} {faults[i]:.1f}" for i in again[:3]))
+        todo = again
+    return [cap_pauses(a) for a in best]
 
 
 def read(text: str, name: str) -> np.ndarray:
     items, voice_db = voice(name)
+    plan = units(text)
+    audios = read_pieces([p for p, _ in plan], items, voice_db)
     parts = []
-    for piece, gap in units(text):
-        parts.append(read_piece(piece, items, voice_db))
+    for audio, (_, gap) in zip(audios, plan):
+        parts.append(audio)
         if gap:
             parts.append(np.zeros(int(RATE * gap), dtype=np.float32))
     return np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
