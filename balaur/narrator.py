@@ -1,7 +1,7 @@
 """Narrator candidates (Qwen3-TTS VoiceDesign, its own image balaur/qwen.Dockerfile): voices made from a description
 alone – no real person's voice, so one of them can become the sellable narrator. Each candidate gets a reference clip
-(voice.wav + voice.txt, what StyleTTS 2 takes as the voice) and reads the scene and the first passage, so the user can
-pick by ear. The StyleTTS listening test then reads with every candidate too (6-styletts-<model>-<candidate>).
+(voice.wav + voice.txt, what StyleTTS 2 takes as the voice), designed once; Qwen's clone model then reads the scene and
+the first passage as a copy of that clip, so the voice stays the same throughout and the user can pick by ear. The StyleTTS listening test then reads with every candidate too (6-styletts-<model>-<candidate>).
 
     python -m balaur.narrator --out /work/narrators
 
@@ -17,7 +17,7 @@ import os
 import numpy as np
 
 from balaur import listening
-from balaur.qwen_test import DESIGN, LANGUAGE, SEED, _load, _read, missing
+from balaur.qwen_test import BASE, DESIGN, LANGUAGE, SEED, _load, _read, _release, missing
 
 # The user wants a sultry book reader (2026-12-22): a woman, low and warm, unhurried, intimate – an audiobook voice,
 # not a whisper and not theatrical
@@ -85,29 +85,42 @@ def main() -> None:
     here = os.path.dirname(os.path.abspath(__file__))
     readings = [] if args.clips_only else listening.readings(args.work, here)[:READINGS]
     names = [n for n, _ in readings]
-    todo = [(n, folder, text) for n, folder, text in candidates(args.out)
-            if missing(args.out, n, names) or not os.path.exists(os.path.join(folder, "voice.wav"))]
-    if todo:
-        with torch.inference_mode():
+    found = candidates(args.out)
+    with torch.inference_mode():
+        # 1. The voice is designed once, from the description: each candidate's clip. (Designing again for every
+        #    paragraph made a new woman each time – the scene jumped in pitch and a passage climbed, the user heard.)
+        unmade = [(n, folder, text) for n, folder, text in found if not os.path.exists(os.path.join(folder, "voice.wav"))]
+        if unmade:
             model = _load(DESIGN, args.device)
-            for name, folder, text in todo:
+            for name, folder, text in unmade:
                 os.makedirs(folder, exist_ok=True)
+                torch.manual_seed(SEED)
+                wavs, rate = model.generate_voice_design(text=REFERENCE_LINE, instruct=text, language=LANGUAGE)
+                sf.write(os.path.join(folder, "voice.wav"),
+                         listening.trim(np.asarray(wavs[0], dtype=np.float32).squeeze(), rate), rate)
+                with open(os.path.join(folder, "voice.txt"), "w") as fh:
+                    fh.write(REFERENCE_LINE + "\n")
+                with open(os.path.join(folder, "description.txt"), "w") as fh:
+                    fh.write(text + "\n")
+                print(f"Designed: {name}", flush=True)
+            del model
+            _release()
+        # 2. The readings copy that clip (Qwen's clone model), so every paragraph is the same voice as the clip
+        todo = [(n, folder) for n, folder, _ in found if missing(args.out, n, names)]
+        if todo:
+            model = _load(BASE, args.device)
+            for name, folder in todo:
+                with open(os.path.join(folder, "voice.txt")) as fh:
+                    words = fh.read().strip()
+                prompt = model.create_voice_clone_prompt(ref_audio=os.path.join(folder, "voice.wav"), ref_text=words)
 
-                def design(words: str, text=text):
-                    wavs, rate = model.generate_voice_design(text=words, instruct=text, language=LANGUAGE)
+                def clone(text: str, prompt=prompt):
+                    wavs, rate = model.generate_voice_clone(text=text, language=LANGUAGE, voice_clone_prompt=prompt)
                     return wavs[0], rate
 
-                clip = os.path.join(folder, "voice.wav")
-                if not os.path.exists(clip):
-                    torch.manual_seed(SEED)
-                    audio, rate = design(REFERENCE_LINE)
-                    sf.write(clip, listening.trim(np.asarray(audio, dtype=np.float32).squeeze(), rate), rate)
-                    with open(os.path.join(folder, "voice.txt"), "w") as fh:
-                        fh.write(REFERENCE_LINE + "\n")
-                    with open(os.path.join(folder, "description.txt"), "w") as fh:
-                        fh.write(text + "\n")
-                    print(f"Designed: {name}", flush=True)
-                _read(args.out, name, readings, design)
+                _read(args.out, name, readings, clone)
+            del model
+            _release()
     # Every candidate, the ones made before included
     summary = [line for name, _, _ in candidates(args.out) for line in _read(args.out, name, readings, None)]
     with open(os.path.join(args.out, "summary.txt"), "w") as fh:
