@@ -14,9 +14,9 @@ import sys
 import numpy as np
 
 HOP_S = 0.01
-PAUSE_S = 0.15
+PAUSE_S = 0.1
 END_S = 0.3
-QUIET_DB = 35       # below the loud frames by this much is a pause
+QUIET_DB = 25       # below the loud frames by this much is a pause (35 missed f12's pauses over her room tone)
 RISE_ST = 1.0       # a phrase end at least this many semitones above the phrase's middle counts as a lift
 
 
