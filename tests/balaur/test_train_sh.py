@@ -229,7 +229,7 @@ def test_reading_only_stages_need_less_card_memory():
     ps1 = os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1")
     with open(ps1, encoding="utf-8") as fh:
         text = fh.read()
-    assert ("$NeedMiB = if ($Stage -in 'qwen', 'narrator') { 5000 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } "
+    assert ("$NeedMiB = if ($Stage -in 'qwen', 'narrator', 'velvet-clips') { 5000 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } "
             "elseif ($Stage -eq 'styletts-test') { 3000 } elseif ($Stage -in $StyleStages) { 6000 } else { 6500 }") in text
     assert "this stage needs about $NeedMiB MiB" in text
 
@@ -262,8 +262,8 @@ def test_narrator_stage_runs_in_the_qwen_image_only():
     with open(ps1, encoding="utf-8") as fh:
         text = fh.read()
     assert "'narrator'" in text[text.index("[ValidateSet("):text.index("[string]$Stage")]
-    assert "} elseif ($Stage -notin 'narrator', 'qwen-server') {\n  Step 'Building the training image" in text
-    assert "if ($Stage -in 'qwen', 'narrator', 'qwen-server') {\n  Step 'Building the Qwen3-TTS image" in text
+    assert "} elseif ($Stage -notin 'narrator', 'qwen-server', 'velvet-clips') {\n  Step 'Building the training image" in text
+    assert "if ($Stage -in 'qwen', 'narrator', 'qwen-server', 'velvet-clips') {\n  Step 'Building the Qwen3-TTS image" in text
     assert '$QwenImage python -m balaur.narrator --out /work/narrators' in text
 
 
@@ -290,7 +290,7 @@ def test_narrator_clips_on_the_cpu_leave_the_training_alone():
     assert "--device cpu --clips-only" in text
     # its own container name: the training's (balaur-lyra-run) is never stopped by it
     assert "if ($cpuOnly) { docker stop balaur-narrator-cpu *> $null }" in text
-    cpu_run = text[text.index("} elseif ($cpuOnly) {"):text.index("} elseif ($Stage -eq 'narrator') {")]
+    cpu_run = text[text.index("} elseif ($cpuOnly) {"):text.index("} elseif ($Stage -eq 'velvet-clips') {")]
     assert "--gpus" not in cpu_run
     assert "$Remote/narrators" in text
 
