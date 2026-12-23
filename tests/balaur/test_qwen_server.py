@@ -79,6 +79,6 @@ def test_words_she_says_wrong_are_respelled():
     assert qs.said("Agatha smiled at agatha's cat.") == "Aggatha smiled at aggatha's cat."
     assert qs.said("Close the door, then she would close it again.") == "Cloze the door, then she would cloze it again."
     assert qs.said("She was so close to him, close enough, and came close behind.") == \
-        "She was so close to him, close enough, and came close behind."
+        "She was so clohss to him, clohss enough, and came clohss behind."
     assert qs.said("He tried to close the gap.") == "He tried to cloze the gap."
-    assert qs.said("He stood close by.") == "He stood close by."
+    assert qs.said("He stood close by. Close, now.") == "He stood clohss by. Clohss, now."

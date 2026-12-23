@@ -271,7 +271,8 @@ def read_pieces(texts: list, items: list, voice_db: float) -> list:
 # /data/say.json without a new build: {"Agatha": "Aggatha"} (whole words, case kept for the first letter).
 SAY = {"Agatha": "Aggatha"}
 SAY_FILE = os.path.join(DATA, "say.json")
-# "close" the verb (shut) sounds "cloze"; the adjective (near) stays: "close the door", "to close", "would close",
+# "close" the verb (shut) sounds "cloze"; the adjective (near) "clohss" (she said "clos", like "clause" - the user,
+# 2026-12-23): "close the door", "to close", "would close",
 # but "close to her", "so close", "came close behind" (example: "Close the door")
 CLOSE_VERB = re.compile(
     r"\b(?:(?<=\bto )|(?<=\bwill )|(?<=\bwould )|(?<=\bcould )|(?<=\bshould )|(?<=\bcan )|(?<=\bmust )"
@@ -279,9 +280,12 @@ CLOSE_VERB = re.compile(
     r"|\b(close)(?= (?:the|a|an|his|her|its|their|my|your|our|it|them|him|me|us|this|that|these|those|both|one's)\b)",
     re.IGNORECASE)
 
+CLOSE_NEAR = re.compile(r"\bclose\b", re.IGNORECASE)  # what is left once the verb is "cloze" (example: "so close")
+
 
 def said(text: str) -> str:
-    """The text with words Qwen says wrong respelled (SAY and /data/say.json) and "close" the verb as "cloze"."""
+    """The text with words Qwen says wrong respelled (SAY and /data/say.json), "close" the verb as "cloze" and the
+    adjective as "clohss"."""
     words = dict(SAY)
     try:
         with open(SAY_FILE, encoding="utf-8") as fh:
@@ -295,7 +299,8 @@ def said(text: str) -> str:
     def verb(m):
         word = m.group(1) or m.group(2)
         return word[:-2] + ("ZE" if word.isupper() else "ze")
-    return CLOSE_VERB.sub(verb, text)
+    text = CLOSE_VERB.sub(verb, text)
+    return CLOSE_NEAR.sub(lambda m: "CLOHSS" if m.group(0).isupper() else m.group(0)[0] + "lohss", text)
 
 
 def read(text: str, name: str) -> np.ndarray:
