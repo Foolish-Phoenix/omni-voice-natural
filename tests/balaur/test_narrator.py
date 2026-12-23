@@ -28,9 +28,10 @@ def test_no_candidate_is_asked_to_be_breathy():
 def test_quotes_and_narration_are_read_apart():
     # a short tag stays with its quote, so the quote is said the way the tag says
     assert narrator.pieces("She smiled. \u201cCome in,\u201d she said, \u201cquickly.\u201d") == \
-        ["She smiled.", "\u201cCome in,\u201d she said,", "\u201cquickly.\u201d"]
+        ["She smiled.", "\u201cCome in,\u201d she said, \u201cquickly.\u201d"]
+    # and the same speaker going on after the tag is said the same way
     assert narrator.pieces('"Stay," he murmured. "Just until the rain stops."') == \
-        ['"Stay," he murmured.', '"Just until the rain stops."']
+        ['"Stay," he murmured. "Just until the rain stops."']
     assert narrator.pieces('She leaned in and whispered: "Now."') == ['She leaned in and whispered: "Now."']
     # longer narration between quotes is read on its own, in the narrator's tone
     assert narrator.pieces('"Is it?" She stepped closer, close enough to feel the heat coming off him. "Yes."') == \

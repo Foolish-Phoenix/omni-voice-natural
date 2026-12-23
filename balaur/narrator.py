@@ -101,21 +101,24 @@ READINGS = [("romance-passage", ROMANCE_PASSAGE), ("romance-scene", ROMANCE_SCEN
 
 
 def pieces(paragraph: str) -> list:
-    """A paragraph split into its quotes and the narration between them, in order, empty bits dropped; a short
-    speech tag is kept with the quote it belongs to."""
-    raw = [p.strip() for p in QUOTE.split(paragraph) if p.strip(" ,")]
-    out = []
-    for i, piece in enumerate(raw):
+    """A paragraph split into its quotes and the narration between them, in order, empty bits dropped. A short
+    speech tag is kept with its quote (and so is the same speaker going on after it), so the quote is said the way
+    the tag says; longer narration stands alone, in the narrator's tone."""
+    out, tagged = [], False
+    for piece in (p.strip() for p in QUOTE.split(paragraph) if p.strip(" ,")):
         quoted = QUOTE.fullmatch(piece) is not None
+        last = out[-1] if out else ""
+        last_quoted = QUOTE.match(last) is not None
         short = len(piece.split()) <= TAG_WORDS
-        after_quote = out and QUOTE.match(out[-1]) is not None and not quoted and short and piece[0].islower()
-        if after_quote:
-            out[-1] = f"{out[-1]} {piece}"
-        elif quoted and out and QUOTE.match(out[-1]) is None and len(out[-1].split()) <= TAG_WORDS \
-                and out[-1].endswith((",", ":")):
-            out[-1] = f"{out[-1]} {piece}"
+        if out and not quoted and short and piece[0].islower() and last_quoted:
+            out[-1], tagged = f"{last} {piece}", True          # '"Stay," he murmured.'
+        elif quoted and tagged:
+            out[-1], tagged = f"{last} {piece}", False         # … '"Just until the rain stops."'
+        elif quoted and out and not last_quoted and len(last.split()) <= TAG_WORDS and last.endswith((",", ":")):
+            out[-1], tagged = f"{last} {piece}", False         # 'She whispered: "Now."'
         else:
             out.append(piece)
+            tagged = False
     return out
 
 
