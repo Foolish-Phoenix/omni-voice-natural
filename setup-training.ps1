@@ -53,7 +53,7 @@
 # No positional parameters: a stray word (the 1500 of -Blend 1000 1500) must not become -Dir
 [CmdletBinding(PositionalBinding = $false)]
 param(
-  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen', 'narrator', 'fantasy', 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish', 'styletts-long-trial', 'styletts-long', 'previews-setup', 'qwen-server', 'velvet-clips', 'velvet-pick')][string]$Stage = 'trial',
+  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen', 'narrator', 'fantasy', 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish', 'styletts-long-trial', 'styletts-long', 'previews-setup', 'qwen-server', 'velvet-clips', 'velvet-lively', 'velvet-pick')][string]$Stage = 'trial',
   [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
   [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
   [int]$Checkpoint = 0,
@@ -76,7 +76,7 @@ $Zip = "https://codeload.github.com/Foolish-Phoenix/omni-voice-natural/zip/refs/
 # 8 GB card; Windows and a browser may hold 0.5-1.2 GB of it when it also drives the monitor.
 # Training needs about 6.5 GB; the voice stages only read with the model (about 3 GB).
 $StyleStages = 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish', 'styletts-long-trial', 'styletts-long'
-$NeedMiB = if ($Stage -in 'qwen', 'narrator', 'velvet-clips') { 5000 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } elseif ($Stage -eq 'styletts-test') { 3000 } elseif ($Stage -in $StyleStages) { 6000 } else { 6500 }
+$NeedMiB = if ($Stage -in 'qwen', 'narrator', 'velvet-clips', 'velvet-lively') { 5000 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } elseif ($Stage -eq 'styletts-test') { 3000 } elseif ($Stage -in $StyleStages) { 6000 } else { 6500 }
 
 function Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 function Stop-With([string]$Text) { Write-Host "`n$Text" -ForegroundColor Yellow; exit 1 }
@@ -195,13 +195,13 @@ if ($Stage -in $StyleStages) {
   Step 'Building the StyleTTS 2 image (the first build downloads a few GB)'
   docker build -f (Join-Path $src 'balaur\styletts.Dockerfile') -t $StyleImage $src
   if ($LASTEXITCODE -ne 0) { Stop-With 'Building the StyleTTS 2 image failed - send Claude the lines above.' }
-} elseif ($Stage -notin 'narrator', 'qwen-server', 'velvet-clips') {
+} elseif ($Stage -notin 'narrator', 'qwen-server', 'velvet-clips', 'velvet-lively') {
   Step 'Building the training image (the first build downloads a few GB)'
   docker build -f (Join-Path $src 'balaur\Dockerfile') -t $Image $src
   if ($LASTEXITCODE -ne 0) { Stop-With 'Building the image failed - send Claude the lines above.' }
 }
 $QwenImage = 'balaur-qwen-test'
-if ($Stage -in 'qwen', 'narrator', 'qwen-server', 'velvet-clips') {
+if ($Stage -in 'qwen', 'narrator', 'qwen-server', 'velvet-clips', 'velvet-lively') {
   Step 'Building the Qwen3-TTS image (the first build downloads a few GB)'
   docker build -f (Join-Path $src 'balaur\qwen.Dockerfile') -t $QwenImage $src
   if ($LASTEXITCODE -ne 0) { Stop-With 'Building the Qwen image failed - send Claude the lines above.' }
@@ -300,10 +300,11 @@ try {
   } elseif ($cpuOnly) {
     # 4 threads, so the training beside it keeps its share of the processor
     docker run --rm --name balaur-narrator-cpu -e OMP_NUM_THREADS=4 -e MKL_NUM_THREADS=4 -v "${Dir}:/work" $QwenImage python -m balaur.narrator --out /work/narrators --device cpu --clips-only
-  } elseif ($Stage -eq 'velvet-clips') {
+  } elseif ($Stage -in 'velvet-clips', 'velvet-lively') {
+    $set = if ($Stage -eq 'velvet-lively') { 'lively' } else { 'calm' }
     $voice = @((Join-Path (Split-Path $Dir -Parent) 'qwen-server\voices\velvet'), (Join-Path $Dir 'narrators\sultry-velvet')) | Where-Object { Test-Path (Join-Path $_ 'voice.wav') } | Select-Object -First 1
     if (-not $voice) { Stop-With 'No velvet sample found - run -Stage narrator first.' }
-    docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${voice}:/voice:ro" $QwenImage python -m balaur.velvet_clip --voice /voice --out /work/velvet-clips
+    docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${voice}:/voice:ro" $QwenImage python -m balaur.velvet_clip --set $set --voice /voice --out /work/velvet-clips
   } elseif ($Stage -eq 'narrator') {
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" $QwenImage python -m balaur.narrator --out /work/narrators
   } else {
@@ -319,7 +320,7 @@ try {
   if ($cpuOnly) { docker stop balaur-narrator-cpu *> $null } else { docker stop balaur-lyra-run *> $null }
   Restore-Reading
   if ($previewJob) { Stop-Job $previewJob; Remove-Job $previewJob -Force; Send-Previews }
-  if ($Stage -eq 'velvet-clips') { Send-Previews }
+  if ($Stage -in 'velvet-clips', 'velvet-lively') { Send-Previews }
 }
 if ($code -ne 0) { Stop-With 'The run stopped with an error - send Claude the last 30 lines above.' }
 
@@ -340,6 +341,7 @@ switch ($Stage) {
   'voices' { Write-Host "`nDone. Listen to the files in $Dir\voices-test." -ForegroundColor Green }
   'qwen' { Write-Host "`nDone. Listen in $Dir\qwen-test: 0-$Name (Lyra now), 1-qwen-clone, 2-qwen-designed, 3-qwen-designed-clone - the same file names in each; summary.txt has lengths and pace." -ForegroundColor Green }
   'velvet-clips' { Write-Host "`nDone. Listen in $Dir\velvet-clips (also on Drive, 'velvet-clips'); summary.txt has pace, pauses and phrase ends. Then -Stage velvet-pick -Name <the one you like, e.g. road-2>." -ForegroundColor Green }
+  'velvet-lively' { Write-Host "`nDone. Listen to the lively-* and design-* takes in $Dir\velvet-clips (also on Drive, 'velvet-clips'); summary-lively.txt has pitch range (more = livelier) and likeness to her (below about 0.85 she is someone else). Then -Stage velvet-pick -Name <e.g. lively-dare-2>." -ForegroundColor Green }
   'narrator' { Write-Host "`nDone. Listen in $Dir\narrators: each candidate's voice.wav, scene.wav and passage-1.wav. Delete a folder to design that one again. Then -Stage styletts-test reads with each of them (6-styletts-*)." -ForegroundColor Green }
   'styletts-test' { Write-Host "`nDone. Listen to the 4-styletts-* and 5-styletts-* folders in $Dir\qwen-test (summary-styletts-*.txt has pace)." -ForegroundColor Green }
   'styletts-trial' { Write-Host "`nTrial done - send Claude the 'card memory peak' line above. Next: -Stage styletts (many hours; run again to resume)." -ForegroundColor Green }
