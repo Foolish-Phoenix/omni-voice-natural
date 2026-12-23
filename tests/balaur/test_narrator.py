@@ -15,3 +15,8 @@ def test_descriptions_name_no_real_person():
     # A designed voice must come from a description alone: no narrator, actor or reader by name
     for text in narrator.CANDIDATES.values():
         assert not any(word in text.lower() for word in ("sounds like", "voice of"))
+
+
+def test_no_candidate_is_asked_to_be_breathy():
+    # The user found the first round too breathy (2026-12-22)
+    assert not any("breath" in text or "whisper" in text for text in narrator.CANDIDATES.values())

@@ -22,39 +22,39 @@ from balaur.qwen_test import DESIGN, LANGUAGE, SEED, _load, _read, missing
 # The user wants a sultry book reader (2026-12-22): a woman, low and warm, unhurried, intimate – an audiobook voice,
 # not a whisper and not theatrical
 CANDIDATES = {
+    # The first round was too breathy for the user (2026-12-22): sultry comes from a low, warm, full voice and an
+    # unhurried pace, with a clear resonant tone – no air in the voice, no whisper, never theatrical
     "sultry-velvet": (
         "A woman in her thirties with a low, velvety, sultry voice and a neutral American accent, reading a romance "
-        "novel aloud slowly and intimately, close to the microphone; warm and smooth, a little breathy, unhurried, "
-        "never theatrical, never whispering."),
+        "novel aloud slowly and intimately; a full, rich, resonant tone, clear and smooth, warm and unhurried, "
+        "never theatrical."),
     "sultry-smoky": (
         "A woman in her late thirties with a smoky, slightly husky, low alto voice and a neutral American accent, "
-        "narrating an audiobook in a slow, seductive, confident way; relaxed and warm, with soft breaths between "
-        "phrases, never cheerful, never over-enunciated."),
+        "narrating an audiobook in a slow, seductive, confident way; a firm, full chest voice with a rich clear "
+        "tone, relaxed and warm, never cheerful, never over-enunciated."),
     "sultry-honey": (
-        "A woman in her early thirties with a soft, warm, honeyed low voice and a gentle American accent, telling a "
-        "story quietly and sensually as if to one listener late at night; calm, slow and intimate, softly breathy, "
-        "not whispering, not theatrical."),
-    # Eight takes on "sultry" (2026-12-22), so the user can choose by ear: deeper or lighter, husky or smooth, accents
+        "A woman in her early thirties with a warm, honeyed low voice and a gentle American accent, telling a story "
+        "quietly and sensually as if to one listener late at night; a clear, rounded, resonant tone, calm, slow and "
+        "intimate, not theatrical."),
     "sultry-midnight": (
         "A woman in her forties with a deep, warm alto voice and a neutral American accent, like a late-night radio "
-        "host reading a novel; slow and low, a slight rasp, relaxed pauses between phrases, intimate and assured, "
-        "never theatrical, never whispering."),
+        "host reading a novel; slow and low with a slight rasp, a full and grounded tone, relaxed pauses between "
+        "phrases, intimate and assured, never theatrical."),
     "sultry-silk": (
-        "A woman in her late twenties with a soft, silky, low voice and a neutral American accent, narrating a "
-        "romance with quiet playfulness held back; smooth, close and unhurried, a hint of a smile, not whispering, "
-        "not bubbly, not theatrical."),
+        "A woman in her late twenties with a silky, low, smooth voice and a neutral American accent, narrating a "
+        "romance with quiet playfulness held back; a clear, polished, resonant tone, close and unhurried, a hint of "
+        "a smile, not bubbly, not theatrical."),
     "sultry-british": (
         "A woman in her thirties with a low, warm, velvety voice and a soft southern English accent, reading a "
-        "romance novel aloud slowly and intimately; smooth and composed, gently breathy, unhurried, not whispering, "
-        "not theatrical."),
+        "romance novel aloud slowly and intimately; a rich, clear and composed tone, full-voiced and smooth, "
+        "unhurried, not theatrical."),
     "sultry-dark": (
         "A woman in her thirties with a dark, rich contralto voice and a neutral American accent, narrating a dark "
-        "fantasy romance; measured and low, a hint of danger and allure, steady and controlled, never whispering, "
-        "never theatrical."),
+        "fantasy romance; measured and low, a full resonant chest voice with a hint of danger and allure, steady and "
+        "controlled, never theatrical."),
     "sultry-whiskey": (
         "A woman in her late thirties with a warm, husky, low voice and a light Southern American drawl, telling a "
-        "story slowly and seductively; easygoing and smoky, soft breaths between phrases, not whispering, not "
-        "theatrical."),
+        "story slowly and seductively; a full, grounded, smoky tone, easygoing and confident, not theatrical."),
 }
 # What each candidate says for its clip (written for this): about ten seconds of plain narration
 REFERENCE_LINE = ("The candles had burned low by the time she finally looked up, and the quiet between them felt "
