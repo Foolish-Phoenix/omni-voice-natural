@@ -22,6 +22,9 @@ from balaur import listening
 
 # The bank voices the user found natural in the character test (2026-12-21)
 BANK_VOICES = ("f12", "m07")
+# m07 takes his brisk clip's pace and pauses less than f12 (the user, 2026-12-22): he is read once more with the
+# pauses at punctuation stretched, as its own folder (…-m07-pauses140), to hear the difference
+PAUSE_TRIALS = {"m07": 1.4}
 SEED = 1234
 
 
@@ -53,7 +56,16 @@ def variants(out: str, work: str, label: str = "base", bank: tuple = BANK_VOICES
     narrators = os.path.join(work, "narrators")
     for candidate in sorted(os.listdir(narrators)) if os.path.isdir(narrators) else []:
         found.append((f"6-styletts-{label}-{candidate}", os.path.join(narrators, candidate, "voice.wav")))
+    for voice, pause in PAUSE_TRIALS.items():
+        found.append((f"4-styletts-{label}-{voice}-pauses{round(pause * 100)}",
+                      os.path.join(work, "voicebank", "clips", f"{voice}.wav")))
     return [(name, clip) for name, clip in found if os.path.exists(clip)]
+
+
+def pause_of(folder: str) -> float:
+    """1.4 for a …-pauses140 folder, else 1.0."""
+    tail = folder.rsplit("-pauses", 1)
+    return int(tail[1]) / 100 if len(tail) == 2 and tail[1].isdigit() else 1.0
 
 
 def main() -> None:
@@ -90,7 +102,7 @@ def main() -> None:
                 pieces = []
                 for i, text in enumerate(paragraphs):
                     torch.manual_seed(SEED + i)
-                    pieces.append(listening.trim(reader.read(text, ref), styletts.RATE))
+                    pieces.append(listening.trim(reader.read(text, ref, pause_of(folder)), styletts.RATE))
                 audio, rate = listening.join(pieces, styletts.RATE), styletts.RATE
                 sf.write(path, audio, rate)
                 print(f"Read: {folder}/{name}", flush=True)

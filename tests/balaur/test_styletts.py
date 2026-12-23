@@ -233,3 +233,20 @@ def test_clean_edges_drops_the_last_frame_and_fades_both_ends():
     assert out[middle] == 1.0
     # a reading shorter than its fades still comes back whole (no error, no growth)
     assert len(styletts.clean_edges(np.ones(400, dtype=np.float32))) == 100
+
+
+def test_only_pause_punctuation_is_stretched():
+    marks = {7, 9}
+    assert styletts.stretch_pauses([4, 10, 3, 1], [1, 7, 2, 9], marks, 1.4) == [4, 14, 3, 1]
+    assert styletts.stretch_pauses([4, 10], [7, 7], marks, 1.0) == [4, 10]
+
+
+def test_m07_is_also_read_with_longer_pauses(tmp_path):
+    clips = tmp_path / "voicebank" / "clips"
+    clips.mkdir(parents=True)
+    for v in ("f12", "m07"):
+        (clips / f"{v}.wav").write_bytes(b"x")
+    names = [name for name, _ in styletts_test.variants(str(tmp_path / "out"), str(tmp_path), "trained")]
+    assert "4-styletts-trained-m07-pauses140" in names and "4-styletts-trained-m07" in names
+    assert styletts_test.pause_of("4-styletts-trained-m07-pauses140") == 1.4
+    assert styletts_test.pause_of("4-styletts-trained-m07") == 1.0

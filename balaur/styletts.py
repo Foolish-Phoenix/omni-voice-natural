@@ -32,6 +32,8 @@ END_PULSE = 50
 END_FRAME = 300
 FADE_IN_S = 0.005
 FADE_OUT_S = 0.02
+# The punctuation whose predicted length is a pause: read(pause=1.4) stretches only these, not the words
+PAUSE_MARKS = ",.;:!?…—"
 # Between two sentence groups of one paragraph: about a sentence's pause
 GROUP_GAP_S = 0.45
 # Reading settings from the authors' LibriTTS demo: how much of the predicted style is used over the clip's
@@ -82,6 +84,19 @@ def tokens(phoneme_text: str) -> list:
     from text_utils import dicts
 
     return [dicts[c] for c in phoneme_text if c in dicts]
+
+
+def pause_ids() -> set:
+    """The symbol ids of the pause punctuation."""
+    _repo()
+    from text_utils import dicts
+
+    return {dicts[c] for c in PAUSE_MARKS if c in dicts}
+
+
+def stretch_pauses(frames: list, ids: list, marks: set, pause: float) -> list:
+    """Each token's frame count, those of pause punctuation times pause (at least one frame each)."""
+    return [max(1, round(n * pause)) if t in marks else n for n, t in zip(frames, ids)]
 
 
 def base_files() -> tuple:
@@ -200,7 +215,7 @@ class Reader:
         with self.torch.no_grad():
             return self.torch.cat([self.model.style_encoder(mel), self.model.predictor_encoder(mel)], dim=1)
 
-    def _say(self, ids: list, ref_s) -> np.ndarray:
+    def _say(self, ids: list, ref_s, pause: float = 1.0) -> np.ndarray:
         torch, model = self.torch, self.model
         _repo()
         from Modules.slmadv import length_to_mask
@@ -220,6 +235,9 @@ class Reader:
             d = model.predictor.text_encoder(d_en, s, lengths, mask)
             x, _ = model.predictor.lstm(d)
             frames = torch.round(torch.sigmoid(model.predictor.duration_proj(x)).sum(axis=-1).squeeze(0)).clamp(min=1)
+            if pause != 1.0:
+                stretched = stretch_pauses([int(n) for n in frames.tolist()], ids[0].tolist(), pause_ids(), pause)
+                frames = torch.tensor(stretched, dtype=frames.dtype, device=frames.device)
             aln = torch.repeat_interleave(torch.eye(len(frames), device=self.device), frames.long(), dim=1)
             en = _shift(d.transpose(-1, -2) @ aln.unsqueeze(0))
             f0, n = model.predictor.F0Ntrain(en, s)
@@ -227,13 +245,13 @@ class Reader:
             out = model.decoder(asr, f0, n, ref)
         return clean_edges(out.squeeze().cpu().numpy())
 
-    def read(self, text: str, ref_s) -> np.ndarray:
+    def read(self, text: str, ref_s, pause: float = 1.0) -> np.ndarray:
         """A paragraph; one that is too long for PL-BERT is read in sentence groups joined by a sentence pause."""
         groups, pieces = _groups(text), []
         for i, group in enumerate(groups):
-            pieces.append(self._say(tokens(phonemes(group)), ref_s))
+            pieces.append(self._say(tokens(phonemes(group)), ref_s, pause))
             if i < len(groups) - 1:
-                pieces.append(np.zeros(int(GROUP_GAP_S * RATE), dtype=np.float32))
+                pieces.append(np.zeros(int(GROUP_GAP_S * pause * RATE), dtype=np.float32))
         return np.concatenate(pieces).astype(np.float32)
 
 
