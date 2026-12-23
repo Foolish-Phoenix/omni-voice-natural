@@ -63,6 +63,7 @@ MAX_CLIP_BYTES = 10_000_000
 MAX_REF_TEXT_CHARS = 600
 MAX_BANK_TEXT = 200
 HOP_S = 0.01
+CUT_FADE_S = 0.01         # fade at each cut of a pause
 # Voice names: lower-case letters, digits, dash and underscore – "velvet", "lyra-ov", "bank-f12"; not "Velvet", "../x", ""
 VOICE_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 BANK_ID = re.compile(r"^[mf]\d{2}$")   # "m07", "f12" – not "x7" or "../a"
@@ -116,13 +117,21 @@ def cap_pauses(audio: np.ndarray, rate: int = RATE, longest: float = MAX_PAUSE_S
     """The audio with every inside pause longer than `longest` cut down to it (the middle of the pause goes)."""
     hop = int(rate * HOP_S)
     keep = int(rate * longest)
+    fade = int(rate * CUT_FADE_S)
     out, last = [], 0
     for start, end in phrase_end.pauses(audio / (np.abs(audio).max() + 1e-9), rate):
         a, b = start * hop, end * hop
         if b - a > keep:
-            out.append(audio[last:a + keep // 2])
+            out.append(audio[last:a + keep // 2].copy())
             last = b - keep // 2
-    out.append(audio[last:])
+    out.append(audio[last:].copy())
+    # each cut dips to silence on both sides: a cut through a breath scratched (the user, 2026-12-23)
+    for k, part in enumerate(out):
+        n = min(fade, len(part) // 2)
+        if n and k > 0:
+            part[:n] *= np.linspace(0, 1, n, endpoint=False)
+        if n and k < len(out) - 1:
+            part[-n:] *= np.linspace(1, 0, n, endpoint=False)
     return np.concatenate(out)
 
 

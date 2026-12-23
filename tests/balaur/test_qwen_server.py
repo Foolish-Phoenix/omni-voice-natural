@@ -82,3 +82,14 @@ def test_words_she_says_wrong_are_respelled():
         "She was so clohss to him, clohss enough, and came clohss behind."
     assert qs.said("He tried to close the gap.") == "He tried to cloze the gap."
     assert qs.said("He stood close by. Close, now.") == "He stood clohss by. Clohss, now."
+
+
+def test_a_shortened_pause_dips_to_silence_at_its_cut():
+    rate = qs.RATE
+    t = np.arange(int(rate * 3)) / rate
+    voice = (t < 0.75) | (t > 2.25)
+    audio = np.where(voice, 0.5 * np.sin(2 * np.pi * 220 * t), 0.002 * np.sin(2 * np.pi * 3000 * t)).astype(np.float32)
+    out = qs.cap_pauses(audio, rate, 0.3)
+    assert len(out) < len(audio) - rate
+    quiet = out[int(0.8 * rate):int(0.95 * rate)]
+    assert np.abs(np.diff(quiet)).max() < 0.004
