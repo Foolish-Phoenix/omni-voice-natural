@@ -227,7 +227,7 @@ if ($Stage -eq 'qwen-server') {
   New-Item -ItemType Directory -Force -Path $bank, (Join-Path $Dir 'hf') | Out-Null
   docker stop balaur-omnivoice *> $null
   docker rm -f balaur-qwen *> $null
-  docker run -d --name balaur-qwen --restart unless-stopped --gpus all -p 4124:4124 -v "${data}:/data" -v "${bank}:/bank:ro" -v "$(Join-Path $Dir 'hf'):/work/hf" $QwenImage uvicorn balaur.qwen_server:app --host 0.0.0.0 --port 4124 | Out-Null
+  docker run -d --name balaur-qwen --restart unless-stopped --gpus all -p 4124:4124 -e QWEN_BATCH -v "${data}:/data" -v "${bank}:/bank:ro" -v "$(Join-Path $Dir 'hf'):/work/hf" $QwenImage uvicorn balaur.qwen_server:app --host 0.0.0.0 --port 4124 | Out-Null
   if ($LASTEXITCODE -ne 0) { Stop-With 'The Qwen reader did not start - send Claude the lines above.' }
   $ready = $false
   foreach ($i in 1..60) {

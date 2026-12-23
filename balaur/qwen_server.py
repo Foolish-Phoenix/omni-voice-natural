@@ -49,6 +49,8 @@ NARRATOR = os.environ.get("QWEN_NARRATOR", "velvet")
 STAND_IN = {n.strip() for n in os.environ.get("QWEN_STAND_IN", "lyra-ov").split(",") if n.strip()}
 
 TAKES = 3                 # readings of a piece at most, the cleanest kept
+# Pieces read together in one pass on the card; 1 reads them one by one (QWEN_BATCH=1, if a joint pass sounds worse)
+BATCH = max(1, int(os.environ.get("QWEN_BATCH", "8")))
 MAX_PIECE_CHARS = 260     # a longer piece is split at sentence ends (Qwen drifts on very long ones)
 MIN_WPM, MAX_WPM = 100, 240
 MAX_GAP_S = 1.5           # a silence this long inside a piece: a stumble, read again
@@ -244,9 +246,12 @@ def read_pieces(texts: list, items: list, voice_db: float) -> list:
     for take in range(TAKES):
         if not todo:
             break
-        batch = [texts[i] for i in todo]
-        wavs, rate = state["model"].generate_voice_clone(text=batch, language=LANGUAGE,
-                                                         voice_clone_prompt=items * len(batch))
+        wavs, rate = [], RATE
+        for start in range(0, len(todo), BATCH):
+            batch = [texts[i] for i in todo[start:start + BATCH]]
+            got, rate = state["model"].generate_voice_clone(text=batch, language=LANGUAGE,
+                                                            voice_clone_prompt=items * len(batch))
+            wavs += list(got)
         again = []
         for i, wav in zip(todo, wavs):
             audio = listening.trim(np.asarray(wav, dtype=np.float32).squeeze(), rate)

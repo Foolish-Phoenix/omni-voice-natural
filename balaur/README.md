@@ -193,7 +193,8 @@ through our model – the chosen one becomes the narrator's voice.
 ## The Qwen book reader: velvet (2026-12-23)
 The user preferred Qwen3-TTS reading the designed voice velvet over every OmniVoice Lyra and over StyleTTS, so it reads
 the books without any training: `-Stage qwen-server` runs `balaur/qwen_server.py` in the Qwen image as container
-`balaur-qwen` on port 4124, in OmniVoice's place (same requests, same firewall rule; OmniVoice is stopped, not
+`balaur-qwen` on port 4124 (all pieces of a request read together in one pass; `$env:QWEN_BATCH = '1'` before the
+stage reads them one by one), in OmniVoice's place (same requests, same firewall rule; OmniVoice is stopped, not
 removed). Velvet's sample is copied to `E:\Balaur\qwen-server\voices\velvet` (from `E:\Balaur\voices\velvet` or
 `narrators\sultry-velvet`); more clips of her in `voices\velvet\extra\` steady her voice (speaker embeddings averaged
 with the sample's, after Baseten's Qwen3-TTS write-up). Cast characters read with the voice bank's clips

@@ -58,3 +58,18 @@ def test_pieces_are_read_together_and_only_faulty_ones_again():
     assert calls == [["one", "two", "three"], ["two"]]
     assert len(out) == 3
     qs.state["model"] = None
+
+
+def test_one_by_one_when_asked():
+    calls = []
+
+    class Fake:
+        def generate_voice_clone(self, text, language, voice_clone_prompt):
+            calls.append(list(text))
+            return [tone(2) for _ in text], RATE
+
+    qs.state["model"], before = Fake(), qs.BATCH
+    qs.BATCH = 1
+    qs.read_pieces(["one", "two", "three"], ["prompt"], qs.loudness(tone(2)))
+    assert calls == [["one"], ["two"], ["three"]]
+    qs.BATCH, qs.state["model"] = before, None
