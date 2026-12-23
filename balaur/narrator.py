@@ -48,10 +48,11 @@ CANDIDATES = {
         "A woman in her thirties with a low, warm, velvety voice and a soft southern English accent, reading a "
         "romance novel aloud slowly and intimately; a rich, clear and composed tone, full-voiced and smooth, "
         "unhurried, not theatrical."),
+    # The user (2026-12-22): a tad too slow and a tad too breathy – a natural pace and a firmer, clearer tone
     "sultry-dark": (
         "A woman in her thirties with a dark, rich contralto voice and a neutral American accent, narrating a dark "
-        "fantasy romance; measured and low, a full resonant chest voice with a hint of danger and allure, steady and "
-        "controlled, never theatrical."),
+        "fantasy romance at a natural, steady audiobook pace; a firm, clear, full chest voice with a crisp, focused "
+        "tone and a hint of danger, confident and controlled, never theatrical."),
     "sultry-whiskey": (
         "A woman in her late thirties with a warm, husky, low voice and a light Southern American drawl, telling a "
         "story slowly and seductively; a full, grounded, smoky tone, easygoing and confident, not theatrical."),
