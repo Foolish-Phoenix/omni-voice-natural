@@ -203,3 +203,8 @@ over 1.5 s and not 6 dB louder than her sample (shouted); pauses over 0.5 s are 
 `BOOK_OMNIVOICE_MODEL=qwen-velvet` (it then sends names as plain words, not OmniVoice's sound codes). A training stage
 stops whichever reader runs and starts it again afterwards. Back to Lyra: `docker stop balaur-qwen; docker start
 balaur-omnivoice`.
+Velvet's base clip (2026-12-23): her designed sample is one sentence with one comma, so Qwen has little of her pausing
+and phrase endings to copy. `-Stage velvet-clips` has Qwen read four short passages written for it (18–22 s, several
+sentences) as her, two takes each, into `velvet-clips\` (and Drive) with `summary.txt` (pace, longest pause, phrase-end
+fall); `-Stage velvet-pick -Name road-2` makes the chosen take her sample for the Qwen reader (the old one moves to
+`extra\`, where its speaker embedding still steadies her) and restarts the reader.

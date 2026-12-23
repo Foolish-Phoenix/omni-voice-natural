@@ -302,3 +302,12 @@ def test_the_qwen_reader_takes_omnivoices_place_and_steps_aside_for_training():
     assert "docker stop balaur-omnivoice balaur-qwen" in ps1      # a training frees the card of either reader
     stage = ps1.split("if ($Stage -eq 'qwen-server')")[1].split("exit 0")[0]
     assert "C:" not in stage and "balaur-lyra-run" in stage        # nothing on C:, never beside a training
+
+
+def test_velvet_base_clip_candidates_and_pick():
+    with open(os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1"), encoding="utf-8") as fh:
+        ps1 = fh.read()
+    assert "python -m balaur.velvet_clip --voice /voice --out /work/velvet-clips" in ps1
+    pick = ps1.split("if ($Stage -eq 'velvet-pick')")[1].split("exit 0")[0]
+    assert "extra" in pick and "docker restart balaur-qwen" in pick and "C:" not in pick
+    assert '"$Remote/velvet-clips"' in ps1
