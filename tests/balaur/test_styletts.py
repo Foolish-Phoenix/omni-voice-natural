@@ -250,3 +250,21 @@ def test_m07_is_also_read_with_longer_pauses(tmp_path):
     assert "4-styletts-trained-m07-pauses140" in names and "4-styletts-trained-m07" in names
     assert styletts_test.pause_of("4-styletts-trained-m07-pauses140") == 1.4
     assert styletts_test.pause_of("4-styletts-trained-m07") == 1.0
+
+
+def test_the_long_run_has_its_own_labels():
+    assert styletts.run_prefix("/w/styletts/run") == ""
+    assert styletts.run_prefix("/w/styletts/run-long/") == "long-"
+    assert styletts_test.label_of("/w/styletts/run-long/step_latest.pth", 750) == "long-step-00750"
+    assert styletts_test.label_of("/w/styletts/run-long/epoch_2nd_00002.pth") == "long-epoch_2nd_00002"
+    assert styletts_test.label_of("/w/qwen-test/listen/long-step-00250.pth") == "long-step-00250"
+    assert styletts_test.label_of("/w/styletts/run/epoch_2nd_00001.pth") == "epoch_2nd_00001"
+
+
+def test_fewer_lines_are_spread_over_all_of_them():
+    from balaur import styletts_data
+
+    rows = [f"r{i:03d}" for i in range(100)]
+    picked = styletts_data.thin(rows, 10)
+    assert len(picked) == 10 and picked[0] == "r000" and picked[-1] == "r090"
+    assert styletts_data.thin(rows, 0) == rows and styletts_data.thin(rows[:5], 10) == rows[:5]

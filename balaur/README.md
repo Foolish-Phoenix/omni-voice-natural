@@ -167,6 +167,14 @@ Out of memory in a trial: `BALAUR_STYLETTS_BATCH` / `BALAUR_STYLETTS_MAX_LEN` / 
 (`$env:BALAUR_STYLETTS_BATCH = '1'`) and run the stage again – the setup script passes them into the container. A changed training checkpoint needs
 `styletts\polish` deleted before the polish stages (its data is made from that checkpoint).
 
+**Long-lines experiment (2026-12-23):** the main run saw lines of at most 8 s with a 1 s crop, and the user heard its
+readers lift at phrase ends where the base model paused to breathe. `-Stage styletts-long-trial` then
+`-Stage styletts-long` train a separate run (`styletts\run-long`, lists in `styletts\data-long`) from the LibriTTS
+model on 1,500 lines of 7–14 s, a 1.5 s crop, 3 epochs, a listening check every 250 steps (`…-long-step-NNNNN-…`);
+`BALAUR_LONG_MIN_SECONDS`, `_MAX_SECONDS`, `_LINES`, `_MAX_LEN`, `_EPOCHS`, `_LISTEN_EVERY` change it. Then
+`-Stage styletts-test -Name long`. `python -m balaur.phrase_end <wav> …` measures phrase ends (semitones from the
+phrase's middle to its last 0.3 s; Qwen's velvet falls about 2.4, the main run's velvet about 0.4).
+
 ## Narrator candidates: a sultry reader (2026-12-22)
 
 The user wants a sultry book reader. A sellable narrator can't be a real person's voice, so the candidates are designed

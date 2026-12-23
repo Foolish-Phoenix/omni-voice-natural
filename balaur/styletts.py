@@ -21,6 +21,14 @@ BASE_CONFIG = "Models/LibriTTS/config.yml"
 BASE_CHECKPOINT = "Models/LibriTTS/epochs_2nd_00020.pth"
 BASE_REPO_ID = "yl4579/StyleTTS2-LibriTTS"
 RATE = 24000
+
+
+def run_prefix(folder: str) -> str:
+    """The label prefix of a training run folder: '' for the main run (run), 'long-' for run-long and so on, so two
+    runs' readings never share a folder."""
+    name = os.path.basename(os.path.normpath(folder))
+    return name[len("run-"):] + "-" if name.startswith("run-") else ""
+
 MEL_MEAN, MEL_STD = -4.0, 4.0
 STYLE_DIM = 128
 # PL-BERT reads at most 512 tokens; a paragraph longer than this is read sentence group by sentence group

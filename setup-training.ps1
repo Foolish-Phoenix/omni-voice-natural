@@ -35,6 +35,8 @@
 #   ... -Stage styletts-polish-trial         (prepares the polish data from the newest checkpoint, 20 steps, peak)
 #   ... -Stage styletts-polish               (the polishing sweep; run again to resume)
 #   ... -Stage styletts-test -Name trained   (or polished, epoch-1, polish-2000: that model reads the texts)
+#   ... -Stage styletts-long-trial           (experiment: fewer, longer lines, a longer crop, its own run-long folder;
+#   ... -Stage styletts-long                  previews as long-step-NNNNN; then -Stage styletts-test -Name long)
 # Qwen3-TTS listening test (E:\Balaur\lyra-training\qwen-test): Lyra (lyra-r3) and Qwen3-TTS 1.7B read the same texts:
 #   ... -Stage qwen                          (first run downloads Qwen's models, ~9 GB, and builds its own image)
 # Narrator candidates (E:\Balaur\lyra-training\narrators): voices designed from a description, no real person:
@@ -51,7 +53,7 @@
 # No positional parameters: a stray word (the 1500 of -Blend 1000 1500) must not become -Dir
 [CmdletBinding(PositionalBinding = $false)]
 param(
-  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen', 'narrator', 'fantasy', 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish', 'previews-setup')][string]$Stage = 'trial',
+  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen', 'narrator', 'fantasy', 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish', 'styletts-long-trial', 'styletts-long', 'previews-setup')][string]$Stage = 'trial',
   [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
   [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
   [int]$Checkpoint = 0,
@@ -73,7 +75,7 @@ $Image = 'balaur-lyra-training'
 $Zip = "https://codeload.github.com/Foolish-Phoenix/omni-voice-natural/zip/refs/heads/$Branch"
 # 8 GB card; Windows and a browser may hold 0.5-1.2 GB of it when it also drives the monitor.
 # Training needs about 6.5 GB; the voice stages only read with the model (about 3 GB).
-$StyleStages = 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish'
+$StyleStages = 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish', 'styletts-long-trial', 'styletts-long'
 $NeedMiB = if ($Stage -in 'qwen', 'narrator') { 5000 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } elseif ($Stage -eq 'styletts-test') { 3000 } elseif ($Stage -in $StyleStages) { 6000 } else { 6500 }
 
 function Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
@@ -238,7 +240,7 @@ try {
   if ($Stage -in $StyleStages) {
     [string[]]$styleArgs = if ($Stage -eq 'styletts-test') { 'test', $Name } elseif ($Stage -eq 'styletts') { ,'train' } else { ,($Stage -replace '^styletts-', '') }
     # Memory settings set in this PowerShell window ($env:BALAUR_STYLETTS_BATCH = '1' etc.) go into the container
-    $memory = 'BALAUR_STYLETTS_BATCH', 'BALAUR_STYLETTS_MAX_LEN', 'BALAUR_STYLETTS_MAX_SECONDS', 'BALAUR_POLISH_BATCH', 'BALAUR_POLISH_CROP', 'BALAUR_STYLETTS_LISTEN_EVERY' | ForEach-Object { '-e', $_ }
+    $memory = 'BALAUR_STYLETTS_BATCH', 'BALAUR_STYLETTS_MAX_LEN', 'BALAUR_STYLETTS_MAX_SECONDS', 'BALAUR_POLISH_BATCH', 'BALAUR_POLISH_CROP', 'BALAUR_STYLETTS_LISTEN_EVERY', 'BALAUR_LONG_MIN_SECONDS', 'BALAUR_LONG_MAX_SECONDS', 'BALAUR_LONG_LINES', 'BALAUR_LONG_MAX_LEN', 'BALAUR_LONG_EPOCHS', 'BALAUR_LONG_LISTEN_EVERY' | ForEach-Object { '-e', $_ }
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g @memory -v "${Dir}:/work" $StyleImage bash balaur/styletts.sh $styleArgs
   } elseif ($cpuOnly) {
     # 4 threads, so the training beside it keeps its share of the processor
@@ -282,6 +284,8 @@ switch ($Stage) {
   'styletts-trial' { Write-Host "`nTrial done - send Claude the 'card memory peak' line above. Next: -Stage styletts (many hours; run again to resume)." -ForegroundColor Green }
   'styletts' { Write-Host "`nTraining done. Next: -Stage styletts-test -Name trained, then -Stage styletts-polish-trial." -ForegroundColor Green }
   'styletts-polish-trial' { Write-Host "`nPolish trial done - send Claude the 'card memory peak' line above. Next: -Stage styletts-polish." -ForegroundColor Green }
+  'styletts-long-trial' { Write-Host "`nLong-lines trial done - send Claude the 'card memory peak' line and the step time above. Next: -Stage styletts-long." -ForegroundColor Green }
+  'styletts-long' { Write-Host "`nLong-lines run done. Next: -Stage styletts-test -Name long, and compare the 6-styletts-long-* folders." -ForegroundColor Green }
   'styletts-polish' { Write-Host "`nPolishing done. Next: -Stage styletts-test -Name polished, and compare with -Name trained." -ForegroundColor Green }
   'voicebank' { Write-Host "`nDone. Listen to $Dir\voicebank\samples; add your own words to each voice's notes in voicebank.json." -ForegroundColor Green }
   'merge2' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo)." -ForegroundColor Green }

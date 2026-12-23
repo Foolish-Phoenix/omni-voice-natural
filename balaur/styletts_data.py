@@ -20,10 +20,12 @@ SOURCES = {
     "dialogue": "round 2 book dialogue – LibriTTS-R, CC BY 4.0",
     "fantasy": "fantasy – Libriheavy labels Apache-2.0, LibriVox audio public domain",
 }
-MIN_SECONDS = 1.0
+MIN_SECONDS = float(os.environ.get("BALAUR_STYLETTS_MIN_SECONDS", "1"))
 # Longer lines cost more card memory per step; lower it (BALAUR_STYLETTS_MAX_SECONDS) if the trial runs out
 MAX_SECONDS = float(os.environ.get("BALAUR_STYLETTS_MAX_SECONDS", "20"))
 MAX_TOKENS = 400          # PL-BERT reads at most 512 symbols with room for the start/end marks
+# 0: every line that fits; else that many, spread evenly over the sorted lines (all readers and sources keep a share)
+MAX_LINES = int(os.environ.get("BALAUR_STYLETTS_MAX_LINES", "0"))
 VAL_EVERY = 100           # every 100th line (sorted) is held out
 VAL_MAX = 100             # StyleTTS 2 checks every validation line each epoch
 PHONEMIZE_BATCH = 500
@@ -57,6 +59,14 @@ def lines_in(work: str) -> list:
 
 def keep(seconds: float, token_count: int, speaker: str) -> bool:
     return MIN_SECONDS <= seconds <= MAX_SECONDS and 0 < token_count <= MAX_TOKENS and speaker != ""
+
+
+def thin(rows: list, count: int = 0) -> list:
+    """count rows spread evenly over the sorted rows (all of them for 0 or when there are not more)."""
+    rows = sorted(rows)
+    if not count or len(rows) <= count:
+        return rows
+    return [rows[i * len(rows) // count] for i in range(count)]
 
 
 def split(rows: list) -> tuple:
@@ -100,6 +110,10 @@ def build(work: str, out: str) -> tuple:
             rows.append(f"{wav}|{ps}|{speaker}")
         else:
             dropped += 1
+    kept = len(rows)
+    rows = thin(rows, MAX_LINES)
+    if len(rows) < kept:
+        print(f"{len(rows)} of the {kept} fitting lines kept (BALAUR_STYLETTS_MAX_LINES)", flush=True)
     train, val = split(rows)
     for fname, part in (("train_list.txt", train), ("val_list.txt", val)):
         with open(os.path.join(out, fname), "w", encoding="utf-8") as fh:

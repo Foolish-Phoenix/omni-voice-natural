@@ -94,11 +94,11 @@ def listening_check(model, iters, config):
         return
     folder = osp.join(config['listen_out'], 'listen')
     os.makedirs(folder, exist_ok=True)
-    weights = osp.join(folder, 'step-%05d.pth' % iters)
+    weights = osp.join(folder, '%sstep-%05d.pth' % (config['listen_prefix'], iters))
     torch.save({'net': {key: model[key].state_dict() for key in model}, 'iters': iters}, weights)
     env = dict(os.environ, CUDA_VISIBLE_DEVICES='', OMP_NUM_THREADS=config['listen_threads'],
                MKL_NUM_THREADS=config['listen_threads'])
-    log = open(osp.join(folder, 'step-%05d.log' % iters), 'w')
+    log = open(osp.join(folder, '%sstep-%05d.log' % (config['listen_prefix'], iters)), 'w')
     _listen_job = subprocess.Popen(
         [sys.executable, '-m', 'balaur.styletts_test', '--device', 'cpu', '--only', 'passage-1', '--out',
          config['listen_out'], '--checkpoint', weights, '--remove-checkpoint'],
@@ -171,12 +171,15 @@ def main() -> None:
     ap.add_argument("--trial", action="store_true", help="a few steps on the longest lines; prints the memory peak")
     args = ap.parse_args()
     if args.trial:
-        trial_data = os.path.join(os.path.dirname(os.path.abspath(args.run)), "trial-data")
+        # each run its own trial folders (styletts/trial for the main run, styletts/trial-long for run-long)
+        suffix = styletts.run_prefix(args.run).rstrip("-")
+        suffix = "-" + suffix if suffix else ""
+        trial_data = os.path.join(os.path.dirname(os.path.abspath(args.run)), "trial-data" + suffix)
         os.makedirs(trial_data, exist_ok=True)
         longest_lines(os.path.join(args.data, "train_list.txt"), os.path.join(trial_data, "train_list.txt"))
         longest_lines(os.path.join(args.data, "val_list.txt"), os.path.join(trial_data, "val_list.txt"))
         args.data, args.epochs = trial_data, 1
-        args.run = os.path.join(os.path.dirname(os.path.abspath(args.run)), "trial")
+        args.run = os.path.join(os.path.dirname(os.path.abspath(args.run)), "trial" + suffix)
 
     base_config, base_checkpoint = styletts.base_files()
     with open(base_config) as fh:
@@ -190,7 +193,7 @@ def main() -> None:
     config["trial_steps"] = TRIAL_STEPS if args.trial else 0
     config.update(listen_every=0 if args.trial else LISTEN_EVERY, listen_out=args.listen_out,
                   listen_root=os.path.dirname(os.path.dirname(os.path.abspath(styletts.__file__))),
-                  listen_threads=LISTEN_THREADS)
+                  listen_threads=LISTEN_THREADS, listen_prefix=styletts.run_prefix(args.run))
     with open(config_path, "w") as fh:
         yaml.safe_dump(config, fh)
 

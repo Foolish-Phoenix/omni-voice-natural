@@ -33,8 +33,11 @@ def label_of(checkpoint: str, step: int = 0) -> str:
     step_latest.pth is named by its step (step-01500), so a later check does not keep the earlier readings."""
     if not checkpoint:
         return "base"
+    from balaur.styletts import run_prefix
+
     name = os.path.splitext(os.path.basename(checkpoint))[0]
-    return f"step-{step:05d}" if name == "step_latest" and step else name
+    prefix = run_prefix(os.path.dirname(checkpoint))
+    return f"{prefix}step-{step:05d}" if name == "step_latest" and step else prefix + name
 
 
 def saved_step(checkpoint: str) -> int:
