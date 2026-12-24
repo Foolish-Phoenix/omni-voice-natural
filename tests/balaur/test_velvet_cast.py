@@ -31,3 +31,7 @@ def test_a_take_says_the_words_it_was_made_with(tmp_path):
     (tmp_path / "m22-1.txt").write_text("Short old line.\n")
     assert vc.words_of(str(tmp_path / "m22-1"), "the long line") == "Short old line."
     assert vc.words_of(str(tmp_path / "f21-3"), "the long line") == "the long line"
+
+
+def test_round_two_and_the_long_versions_go_in_takes_2():
+    assert vc.FOLDERS[vc.PERFORMING] == "takes" and vc.FOLDERS[vc.HINTING] == "takes-2" and vc.LONG_FOLDER == "takes-2"

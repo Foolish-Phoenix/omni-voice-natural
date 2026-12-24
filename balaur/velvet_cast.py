@@ -6,12 +6,12 @@ own designed voice.
 
 Lines run about 15-20 s (a sample wants about 15 s, like lantern-2).
 
-1. Qwen's VoiceDesign reads a line in character for each CHARACTERS entry (takes/<id>-<take>.wav). Round 1 (takes
+1. Qwen's VoiceDesign reads a line in character for each CHARACTERS entry (takes/<id>-<take>.wav, round 2 in takes-2). Round 1 (takes
    1-2) performed them; the user found most of those cartoonish or flat, so round 2 (takes 3-5, for the characters
    in REDO) only hints at the character, with natural inflection.
 2. Qwen's Base reads a test line from each take with velvet's speaker embedding in place of the take's own:
-   takes/<id>-<take>-as-velvet.wav, velvet doing that voice.
-3. The takes the user kept from round 1 (LONG) are read again in the long line, in the same voice: <id>-<take>-long.
+   <id>-<take>-as-velvet.wav beside each take, velvet doing that voice.
+3. The takes the user kept from round 1 (LONG) are read again in the long line, in the same voice: takes-2/<id>-<take>-long.
 4. characters.json lists every character for the pick stage. voicebank.json, the server's cast, lists only the
    voices the user picked (-Stage velvet-cast-pick -Name m22-1, with -Own for the designed voice itself), with
    "speaker": "velvet" so the reader keeps her identity for every voice not marked "own". A character with no pick is
@@ -43,6 +43,9 @@ HINTING = (
     "otherwise says the line the way a real person would, with natural, varied inflection that follows the meaning; "
     "understated and conversational, never acted, never cartoonish, never flat; a clean studio recording.")
 ROUNDS = ((PERFORMING, (1, 2)), (HINTING, (3, 4, 5)))
+# Each round's takes in a folder of its own (the user: the new ones in takes-2); the long versions go with round 2
+FOLDERS = {PERFORMING: "takes", HINTING: "takes-2"}
+LONG_FOLDER = "takes-2"
 # The cast's kinds of speaker: id (m/f + two digits, the bank's ids; from 21, apart from the readers' bank m01-f15 that
 # earlier books were cast from), gender, how the server's cast picker sees them, who they are, round 1's performance,
 # round 2's hint, and a line in character written for this: about 55 words, 15-20 s (the user, 2026-12-24: a sample
@@ -101,7 +104,7 @@ CHARACTERS = (
 REDO = ("m21", "f21", "f22", "f23", "f24")
 # The takes the user kept from round 1 (2026-12-24), only 6-9 s: read again by Qwen's Base from that take in its
 # long line, the same voice - its own designed voice (True, picked with -Own) or velvet doing it (False):
-# takes/<id>-<take>-long.wav
+# takes-2/<id>-<take>-long.wav
 LONG = {"m22": (1, False), "m23": (2, True), "m24": (1, True)}
 # What velvet reads in each character's manner for the as-velvet check (written for this)
 TEST_LINE = ("I told you before, and I'll tell you again. Whatever is out there in the dark, it isn't waiting for "
@@ -142,15 +145,15 @@ def main() -> None:
     ap.add_argument("--out", default="/work/velvet-cast")
     ap.add_argument("--device", default="cuda:0")
     args = ap.parse_args()
-    takes_dir = os.path.join(args.out, "takes")
-    os.makedirs(takes_dir, exist_ok=True)
+    for folder in set(FOLDERS.values()) | {LONG_FOLDER}:
+        os.makedirs(os.path.join(args.out, folder), exist_ok=True)
     os.makedirs(os.path.join(args.out, "clips"), exist_ok=True)
     with torch.inference_mode():
         model = _load(DESIGN, args.device)
         for n, (cid, _, _, who, performance, hint, line) in enumerate(CHARACTERS):
             for text, takes in takes_for(cid):
                 for take in takes:
-                    stem = os.path.join(takes_dir, f"{cid}-{take}")
+                    stem = os.path.join(args.out, FOLDERS[text], f"{cid}-{take}")
                     if os.path.exists(stem + ".wav"):
                         continue
                     for retry in range(RETRIES):
@@ -171,9 +174,9 @@ def main() -> None:
                                               x_vector_only_mode=True)[0].ref_spk_embedding
         lines = []
         for n, (cid, _, describe, _, _, _, line) in enumerate(CHARACTERS):
-            for _, takes in takes_for(cid):
+            for text, takes in takes_for(cid):
                 for take in takes:
-                    stem = os.path.join(takes_dir, f"{cid}-{take}")
+                    stem = os.path.join(args.out, FOLDERS[text], f"{cid}-{take}")
                     if not os.path.exists(stem + "-as-velvet.wav"):
                         prompt = model.create_voice_clone_prompt(ref_audio=stem + ".wav", ref_text=words_of(stem, line))
                         prompt[0].ref_spk_embedding = her.to(prompt[0].ref_spk_embedding)
@@ -191,8 +194,8 @@ def main() -> None:
             if cid not in LONG:
                 continue
             take, own = LONG[cid]
-            stem = os.path.join(takes_dir, f"{cid}-{take}")
-            out = stem + "-long"
+            stem = os.path.join(args.out, FOLDERS[PERFORMING], f"{cid}-{take}")
+            out = os.path.join(args.out, LONG_FOLDER, f"{cid}-{take}-long")
             if os.path.exists(out + ".wav") or not os.path.exists(stem + ".wav"):
                 continue
             prompt = model.create_voice_clone_prompt(ref_audio=stem + ".wav", ref_text=words_of(stem, line))
