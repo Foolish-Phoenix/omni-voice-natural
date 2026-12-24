@@ -240,3 +240,18 @@ def test_a_click_in_a_pause_is_quietened_but_a_hard_consonant_before_a_word_is_k
     t = np.arange(4800) / rate
     word[12480:12480 + 4800] += (0.2 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
     assert np.abs(qs.quiet_clicks(word)[12000:12010]).max() > 0.04
+
+
+def test_a_crackle_in_a_pause_is_hushed_but_a_breath_is_kept():
+    rate = qs.RATE
+    rng = np.random.default_rng(2)
+    audio = (0.0002 * rng.standard_normal(rate)).astype(np.float32)
+    crackle = np.zeros(int(rate * 0.15), dtype=np.float32)
+    crackle[100::160] = 0.02                                    # spikes: a crackle
+    audio[2400:2400 + len(crackle)] += crackle
+    t = np.arange(int(rate * 0.3)) / rate
+    breath = (0.003 * np.sin(np.pi * t / 0.3) * rng.standard_normal(len(t))).astype(np.float32)    # a smooth swell
+    audio[12000:12000 + len(breath)] += breath
+    out = qs.quiet_clicks(audio)
+    assert np.abs(out[2400:2400 + len(crackle)]).max() < 0.005
+    assert np.allclose(out[12500:15500], audio[12500:15500])

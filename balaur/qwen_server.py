@@ -216,6 +216,13 @@ CLICK_GONE_S = 0.04
 CLICK_SPEECH_DB = -30.0
 CLICK_SPEECH_S = 0.15
 CLICK_EDGE_S = 0.003
+# A crackle in a pause (the user: 1:11 of 7-lean-warmer, Qwen's lead-in before a paragraph's first word): a run of
+# spiky frames quieter than CRACKLE_PAUSE_DB. Spiky: CRACKLE_WIN frames whose peaks average CRACKLE_CREST times their
+# RMS - a breath swells smoothly (about 2.8), the crackle measured 4-5. Brought down to CRACKLE_FLOOR_DB
+CRACKLE_PAUSE_DB = -45.0
+CRACKLE_WIN = 5
+CRACKLE_CREST = 3.6
+CRACKLE_FLOOR_DB = -75.0
 
 
 def quiet_clicks(audio: np.ndarray, rate: int = RATE) -> np.ndarray:
@@ -252,6 +259,35 @@ def quiet_clicks(audio: np.ndarray, rate: int = RATE) -> np.ndarray:
             i = end
         else:
             i += 1
+    return quiet_crackle(out, rate)
+
+
+def quiet_crackle(audio: np.ndarray, rate: int = RATE) -> np.ndarray:
+    """The audio with crackly stretches of its pauses brought down to a hush (breaths kept)."""
+    hop = max(1, int(CLICK_FRAME_S * rate))
+    n = len(audio) // hop
+    if n < CRACKLE_WIN:
+        return audio
+    frames = audio[:n * hop].reshape(n, hop).astype(np.float64)
+    rms = np.sqrt((frames ** 2).mean(axis=1)) + 1e-9
+    db = 20 * np.log10(rms)
+    crest = np.abs(frames).max(axis=1) / rms
+    spiky = np.zeros(n, dtype=bool)
+    for i in range(n - CRACKLE_WIN + 1):
+        win = slice(i, i + CRACKLE_WIN)
+        quiet = db[win] < CRACKLE_PAUSE_DB
+        loud_enough = db[win] > CRACKLE_FLOOR_DB
+        if quiet.all() and loud_enough.any() and crest[win].mean() >= CRACKLE_CREST:
+            spiky[win] = True
+    if not spiky.any():
+        return audio
+    gain = np.ones(n * hop, dtype=np.float32)
+    for i in np.flatnonzero(spiky):
+        gain[i * hop:(i + 1) * hop] = min(1.0, 10 ** ((CRACKLE_FLOOR_DB - db[i]) / 20))
+    edge = max(1, int(CLICK_EDGE_S * rate))
+    smooth = np.convolve(gain, np.ones(edge, dtype=np.float32) / edge, mode="same")    # no step at the edges
+    out = audio.copy()
+    out[:n * hop] *= smooth
     return out
 
 
