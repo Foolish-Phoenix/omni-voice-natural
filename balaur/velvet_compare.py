@@ -56,12 +56,16 @@ shutters, and somewhere down the lane a dog barked twice and then went quiet.
 cold gets in everywhere.\u201d"""
 PARAGRAPH_S = 0.5   # the server's pause between paragraphs (BOOK_PARAGRAPH_PAUSE_S)
 SEED = 2468
-WAYS = ("1-now", "2-lean", "3-quotes", "4-flow", "5-flow-altered", "6-lean-warm", "7-lean-warmer", "8-velvet-now")
+WAYS = ("1-now", "2-lean", "3-quotes", "4-flow", "5-flow-altered", "6-lean-warm", "7-lean-warmer", "8-velvet-now",
+        "9-original-sample")
 # The lean reader with Qwen's sampling warmer than its default 0.9, so sentence-final words vary more
-WARMTH = {"6-lean-warm": 1.05, "7-lean-warmer": 1.2, "8-velvet-now": 1.2}
+WARMTH = {"6-lean-warm": 1.05, "7-lean-warmer": 1.2, "8-velvet-now": 1.2, "9-original-sample": 1.2}
 # 8-velvet-now: the reader as installed on 2026-12-24 (lean at 1.2, flat long words read again, clicks and crackle
 # hushed) on the page as it is now (the user added a second page), finished like the books
-LEAN_WAYS = ("2-lean", "6-lean-warm", "7-lean-warmer", "8-velvet-now")
+LEAN_WAYS = ("2-lean", "6-lean-warm", "7-lean-warmer", "8-velvet-now", "9-original-sample")
+# 9-original-sample: as 8, but copied from her original design sample (narrators/sultry-velvet), the one the passages
+# the user liked were read from (the user, 2026-12-24: 8 still robotic; lantern-2 is a copy of her)
+ORIGINAL = "velvet-original"
 # The finished copies (<way>-finished.wav) get what the server would add: a faint decay so words don't stop dead (the
 # user chose reflections within 26 ms; 97 ms was heard as a room), and a faint room tone so pauses aren't digital silence
 FINISH_TAPS = ((0.009, 0.10), (0.017, 0.06), (0.026, 0.035))
@@ -172,6 +176,25 @@ def summary(name: str, text: str, audio: np.ndarray, rate: int) -> str:
             f"phrase ends {fall} semitones")
 
 
+def original_voice(folder: str):
+    """(prompt items, loudness) of her original design sample, registered as ORIGINAL for the judge; None if missing."""
+    import soundfile as sf
+
+    clip, words = os.path.join(folder, "voice.wav"), os.path.join(folder, "voice.txt")
+    if not (os.path.exists(clip) and os.path.exists(words)):
+        return None
+    with open(words, encoding="utf-8-sig") as fh:
+        said = fh.read().strip()
+    audio, rate = sf.read(clip, dtype="float32")
+    audio = audio if audio.ndim == 1 else audio.mean(axis=1)
+    items = qs.state["model"].create_voice_clone_prompt(ref_audio=clip, ref_text=said)
+    qs.voices[ORIGINAL] = (items, qs.loudness(audio, rate))
+    if rate != qs.RATE:
+        audio = np.interp(np.arange(0, len(audio), rate / qs.RATE), np.arange(len(audio)), audio).astype(np.float32)
+    qs.samples[ORIGINAL] = (audio, said)
+    return qs.voices[ORIGINAL]
+
+
 def main() -> None:
     import soundfile as sf
     import torch
@@ -180,6 +203,7 @@ def main() -> None:
     ap.add_argument("--text", default="/work/compare-page.txt")
     ap.add_argument("--out", default="/work/velvet-compare")
     ap.add_argument("--voice", default=qs.NARRATOR)
+    ap.add_argument("--original", default="/work/narrators/sultry-velvet", help="her original design sample's folder")
     args = ap.parse_args()
     try:
         with open(args.text, encoding="utf-8-sig") as fh:
@@ -206,7 +230,14 @@ def main() -> None:
             else:
                 torch.manual_seed(SEED)
                 qs.SAMPLING = {"temperature": WARMTH[way]} if way in WARMTH else {}
-                audio = read_way(way, page, items, voice_db, args.voice)
+                if way == "9-original-sample":
+                    found = original_voice(args.original)
+                    if found is None:
+                        print(f"{way}: no sample in {args.original} - left out", flush=True)
+                        continue
+                    audio = read_way(way, page, *found, ORIGINAL)
+                else:
+                    audio = read_way(way, page, items, voice_db, args.voice)
                 qs.SAMPLING = {}
                 sf.write(file, audio, qs.RATE)
             if way in LEAN_WAYS:

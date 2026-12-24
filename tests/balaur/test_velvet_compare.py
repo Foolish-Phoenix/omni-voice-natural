@@ -91,3 +91,20 @@ def test_two_pages_copied_from_a_pdf_with_a_blank_line_between_are_split_into_th
     assert len(got) == 4                     # the pages' break, and each short sentence end before a new one
     assert got[0].endswith("She left.") and got[1].startswith("\u201cWait") and got[1].endswith("The end.")
     assert got[2].endswith("And then.") and got[3] == "A new start here."
+
+
+def test_her_original_sample_is_registered_for_the_reading_and_its_judge(tmp_path):
+    import soundfile as sf
+
+    class Fake:
+        def create_voice_clone_prompt(self, ref_audio, ref_text):
+            return ["prompt from " + ref_text]
+
+    assert vc.original_voice(str(tmp_path)) is None
+    sf.write(str(tmp_path / "voice.wav"), np.full(24000, 0.1, dtype=np.float32), 24000)
+    (tmp_path / "voice.txt").write_text("Her own words.\n")
+    qs.state["model"] = Fake()
+    items, _ = vc.original_voice(str(tmp_path))
+    assert items == ["prompt from Her own words."] and qs.samples[vc.ORIGINAL][1] == "Her own words."
+    qs.voices.pop(vc.ORIGINAL), qs.samples.pop(vc.ORIGINAL)
+    qs.state["model"] = None
