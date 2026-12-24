@@ -23,6 +23,9 @@ from balaur.velvet_clip import BASE, LANGUAGE, likeness, pitch_range, summary
 
 TAKES = 2
 SEED = 8642
+# A take slower than this ran on past its text (copy-hearth-1 once ran to 11 minutes): read again, up to RETRIES times
+MIN_WPM = 110
+RETRIES = 3
 # Written for this (no one else's text); about 60-65 words each, about 22 s at her pace
 PASSAGES = {
     "lantern": (
@@ -81,9 +84,14 @@ def main() -> None:
                     if os.path.exists(stem + ".wav"):
                         audio, rate = sf.read(stem + ".wav", dtype="float32")
                     else:
-                        torch.manual_seed(SEED + 100 * take + n)
-                        wavs, rate = model.generate_voice_clone(text=text, language=LANGUAGE, voice_clone_prompt=prompt)
-                        audio = listening.trim(np.asarray(wavs[0], dtype=np.float32).squeeze(), rate)
+                        for retry in range(RETRIES):
+                            torch.manual_seed(SEED + 100 * take + n + 1000 * retry)
+                            wavs, rate = model.generate_voice_clone(text=text, language=LANGUAGE,
+                                                                    voice_clone_prompt=prompt)
+                            audio = listening.trim(np.asarray(wavs[0], dtype=np.float32).squeeze(), rate)
+                            if len(text.split()) / (len(audio) / rate) * 60 >= MIN_WPM:
+                                break
+                            print(f"{name} ran on past its text - read again", flush=True)
                         sf.write(stem + ".wav", audio, rate)
                         with open(stem + ".txt", "w", encoding="utf-8") as fh:
                             fh.write(text + "\n")
