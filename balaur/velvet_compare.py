@@ -120,7 +120,8 @@ def read_way(way: str, page: list, items: list, voice_db: float, name: str = qs.
         if way == "3-quotes":
             audios = once(texts, items)
         else:
-            audios = qs.read_pieces(texts, items, voice_db, lean=way == "2-lean")
+            lean = way == "2-lean"
+            audios = qs.read_pieces(texts, items, voice_db, lean=lean, ref=qs.sample_measure(name) if lean else None)
         for audio, (_, gap) in zip(audios, steps):
             parts.append(audio)
             if gap:

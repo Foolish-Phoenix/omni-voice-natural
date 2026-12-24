@@ -195,3 +195,23 @@ def test_flow_reads_each_part_with_the_last_one_as_context():
     for d in (qs.voices, qs.samples, qs.flows):
         d.pop("test-voice", None)
     qs.state["model"] = None
+
+
+def test_lean_reads_a_rushed_take_again_and_slows_the_best_one():
+    rate = qs.RATE
+    calls = []
+    text = " ".join(["word"] * 30)
+    ref = {"pitch": 5.0, "spread": 0.0, "wpm": 168.0, "loud": -20.0}
+
+    class Fake:
+        def generate_voice_clone(self, text, language, voice_clone_prompt):
+            calls.append(1)
+            t = np.arange(int(rate * 8.0)) / rate      # 30 words in 8 s: 225 wpm, rushed
+            return [(0.3 * np.sin(2 * np.pi * 200 * t)).astype(np.float32) for _ in text], rate
+
+    qs.state["model"] = Fake()
+    out = qs.read_pieces([text], ["prompt"], qs.loudness(np.full(rate, 0.3)), lean=True, ref=ref)
+    assert len(calls) == qs.LEAN_TAKES                  # read again each time: always rushed
+    seconds = len(out[0]) / rate
+    assert seconds > 8.0 / qs.LEAN_SLOWEST - 0.4        # slowed, by 10% at most
+    qs.state["model"] = None

@@ -27,6 +27,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import tempfile
 import threading
 import time
@@ -67,7 +68,17 @@ MAX_INPUT_CHARS = 3000
 MODE = os.environ.get("QWEN_MODE", "lean").strip().lower()
 LEAN_MAX_CHARS = 700      # about 45 s; the server sends a paragraph (or up to its chunk size) at a time
 LEAN_GAP_S = 0.35         # between two parts of an overlong request, at a sentence end
-LEAN_TAKES = 2            # a second reading only for a broken take
+LEAN_TAKES = 3            # more readings only for a broken, rushed or flat take
+# Judged against her own sample (the user, 2026-12-24: robotic and monotone where 2-lean rushed to 192-205 wpm against
+# lantern-2's 168, went flat, or spaced its pauses evenly): a take more than LEAN_PACE_SHARE faster than the sample, or
+# with less than LEAN_SPREAD_SHARE of its pitch movement, or with metronome-even pauses, is read again; the nearest wins
+LEAN_PACE_SHARE = 1.10
+LEAN_SPREAD_SHARE = 0.75
+LEAN_EVEN_PAUSES_SD = 0.12   # pause lengths varying less than this (seconds) over LEAN_EVEN_MIN pauses: a metronome
+LEAN_EVEN_MIN = 5
+# The best take still rushed: slowed (pitch kept) to LEAN_PACE_TARGET of the sample's pace, by LEAN_SLOWEST at most
+LEAN_PACE_TARGET = 1.05
+LEAN_SLOWEST = 0.90
 LEAN_MIN_WPM, LEAN_MAX_WPM = 70, 300   # plainly broken: far too slow (stalled) or far too fast (skipped words)
 LEAN_MAX_GAP_S = 2.0      # a silence this long inside a reading: a stall
 LEAN_MAX_PAUSE_S = 1.2    # only pauses longer than this are shortened
@@ -361,7 +372,43 @@ def voice(name: str):
     return voices[name]
 
 
-def read_pieces(texts: list, items: list, voice_db: float, lean: bool = False) -> list:
+def liveliness(text: str, audio: np.ndarray, ref: dict, rate: int = RATE) -> float:
+    """0 when a take moves like her sample; else how rushed, flat or metronome-even it is."""
+    m = measures(text, audio, rate)
+    off = max(0.0, m["wpm"] / max(ref["wpm"], 1.0) - LEAN_PACE_SHARE) * 10
+    if ref["spread"] >= 0.5:    # her sample's pitch was measured
+        off += max(0.0, LEAN_SPREAD_SHARE - m["spread"] / ref["spread"]) * 5
+    gaps = [(e - s) * HOP_S for s, e in phrase_end.pauses(audio / (np.abs(audio).max() + 1e-9), rate)]
+    if len(gaps) >= LEAN_EVEN_MIN:
+        off += max(0.0, LEAN_EVEN_PAUSES_SD - float(np.std(gaps))) * 10
+    return off
+
+
+def slowed(text: str, audio: np.ndarray, ref: dict, rate: int = RATE) -> np.ndarray:
+    """A take still faster than LEAN_PACE_TARGET of her sample's pace, slowed to it (pitch kept), LEAN_SLOWEST at most."""
+    seconds = len(audio) / rate
+    wpm = len(WORD.findall(text)) / max(seconds, 1e-6) * 60
+    tempo = max(LEAN_SLOWEST, ref["wpm"] * LEAN_PACE_TARGET / wpm) if wpm > 0 else 1.0
+    if tempo >= 0.995:
+        return audio
+    return stretch(audio, rate, tempo)
+
+
+def stretch(audio: np.ndarray, rate: int, tempo: float) -> np.ndarray:
+    """The audio at `tempo` speed, pitch kept (ffmpeg's atempo); unchanged when ffmpeg fails."""
+    raw = np.ascontiguousarray(audio, dtype=np.float32).tobytes()
+    fmt = ["-f", "f32le", "-ar", str(rate), "-ac", "1"]
+    try:
+        out = subprocess.run(["ffmpeg", "-v", "error", *fmt, "-i", "pipe:0", "-af", f"atempo={tempo:.3f}", *fmt,
+                              "pipe:1"], input=raw, capture_output=True, timeout=120, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        log.warning("Slowing a take failed - kept as read")
+        return audio
+    got = np.frombuffer(out, dtype=np.float32)
+    return got.copy() if len(got) else audio
+
+
+def read_pieces(texts: list, items: list, voice_db: float, lean: bool = False, ref: dict = None) -> list:
     """Each piece read in one pass on the card together (much faster than one by one); the pieces at fault are read
     again together, up to TAKES passes; the cleanest take of each is kept, its long pauses shortened. `lean`: only
     plainly broken takes are read again (LEAN_TAKES), only overlong pauses shortened, her endings kept."""
@@ -383,6 +430,8 @@ def read_pieces(texts: list, items: list, voice_db: float, lean: bool = False) -
             raw = np.asarray(wav, dtype=np.float32).squeeze()
             audio = fade_into_pauses(soft_edges(raw, rate) if lean else listening.trim(raw, rate), rate)
             off = judge(texts[i], audio, voice_db, rate)
+            if lean and ref is not None:
+                off += liveliness(texts[i], audio, ref, rate)
             if faults[i] is None or off < faults[i]:
                 best[i], faults[i] = audio, off
             if off > 0:
@@ -391,6 +440,8 @@ def read_pieces(texts: list, items: list, voice_db: float, lean: bool = False) -
             log.info("Pass %d: %d of %d pieces read again (%s)", take + 1, len(again), len(texts),
                      ", ".join(f"{texts[i][:24]!r} {faults[i]:.1f}" for i in again[:3]))
         todo = again
+    if lean and ref is not None:
+        best = [slowed(t, a, ref) for t, a in zip(texts, best)]
     return [cap_pauses(a, longest=LEAN_MAX_PAUSE_S) if lean else cap_pauses(a) for a in best]
 
 
@@ -580,7 +631,7 @@ def read(text: str, name: str) -> np.ndarray:
     items, voice_db = voice(name)
     lean = MODE != "pieces"
     plan = lean_units(said(text)) if lean else units(said(text))
-    audios = read_pieces([p for p, _ in plan], items, voice_db, lean=lean)
+    audios = read_pieces([p for p, _ in plan], items, voice_db, lean=lean, ref=sample_measure(name) if lean else None)
     parts = []
     for audio, (_, gap) in zip(audios, plan):
         parts.append(audio)

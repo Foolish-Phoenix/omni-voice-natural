@@ -27,6 +27,7 @@ def test_each_way_cuts_the_text_differently_and_reads_it():
             return waves, qs.RATE
 
     qs.state["model"] = Fake()
+    qs.sample_measures[qs.NARRATOR] = {"pitch": 0.0, "spread": 0.0, "wpm": 1000.0, "loud": 0.0}
     page = vc.paragraphs(PAGE)
     whole = vc.read_way("2-lean", page, ["prompt"], qs.loudness(np.full(qs.RATE, 0.3)))
     assert calls == [["Aggatha shut the door."],
@@ -35,6 +36,7 @@ def test_each_way_cuts_the_text_differently_and_reads_it():
     assert abs(len(whole) / qs.RATE - (19 * 0.4 + 2 * vc.PARAGRAPH_S)) < 0.8
     assert len(vc.plan("3-quotes", page[1])) == 2
     assert vc.plan("1-now", page[1]) == qs.units(page[1])
+    qs.sample_measures.pop(qs.NARRATOR, None)
     qs.state["model"] = None
 
 
