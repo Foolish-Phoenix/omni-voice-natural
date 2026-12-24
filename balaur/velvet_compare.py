@@ -56,6 +56,8 @@ WAYS = ("1-now", "2-lean", "3-quotes")
 # sentence or a quote, and the next line starts a new one (a capital or an opening quote)
 ENDS_PARAGRAPH = re.compile(r"[.!?\u2026:\u201d\"\u2019)\u2014]$")
 STARTS_PARAGRAPH = re.compile(r"^[\u201c\"\u2018(A-Z0-9]")
+# ...and is shorter than a full line: a wrapped line that happens to end a sentence runs to the page width
+SHORT_LINE = 0.85   # of the page's usual (median) line length
 
 
 def paragraphs(text: str) -> list:
@@ -65,11 +67,12 @@ def paragraphs(text: str) -> list:
     blocks = [b for b in text.split("\n\n") if b.strip()]
     if len(blocks) > 1:
         return [" ".join(b.split()) for b in blocks]
+    lines = [l.strip() for l in text.split("\n") if l.strip()]
+    full = float(np.median([len(l) for l in lines])) if lines else 0.0
     out, current = [], []
-    for line in (l.strip() for l in text.split("\n")):
-        if not line:
-            continue
-        if current and ENDS_PARAGRAPH.search(current[-1]) and STARTS_PARAGRAPH.match(line):
+    for line in lines:
+        if (current and ENDS_PARAGRAPH.search(current[-1]) and STARTS_PARAGRAPH.match(line)
+                and len(current[-1]) < SHORT_LINE * full):
             out.append(" ".join(current))
             current = []
         current.append(line)

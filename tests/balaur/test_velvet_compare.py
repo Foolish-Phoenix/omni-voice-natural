@@ -47,13 +47,23 @@ def test_the_built_in_page_has_what_a_page_needs():
 
 
 def test_a_page_copied_from_a_pdf_is_split_into_its_paragraphs():
-    pdf = ("Tonight, they weren\u2019t armed. Still, I\nknew they were watchful. They were still armed to the teeth.\n"
-           "As was I.\nHidden beneath the cloak, the hilt of a dagger made from a wolven\u2014a\ncreature of old.\n"
-           "\u201cDead?\u201d the guard said. \u201cAn attack will\u2014\u201d\n\u201cNot now,\u201d an older guard\ncut in.\n")
-    assert vc.paragraphs(pdf) == [
-        "Tonight, they weren\u2019t armed. Still, I knew they were watchful. They were still armed to the teeth.",
-        "As was I.",
-        "Hidden beneath the cloak, the hilt of a dagger made from a wolven\u2014a creature of old.",
-        "\u201cDead?\u201d the guard said. \u201cAn attack will\u2014\u201d",
-        "\u201cNot now,\u201d an older guard cut in.",
-    ]
+    # lines broken at the page width; a wrapped line that ends a sentence ("...my favorite.") stays in its paragraph
+    pdf = (
+        "Tonight, they weren\u2019t just absent of anguish, but also their armor and\n"
+        "uniforms. Instead, they donned loose shirts and buckskin breeches. Still, I\n"
+        "the kingdom. They were still armed to the teeth.\n"
+        "As was I.\n"
+        "Hidden beneath the folds of the cloak and the thin gown I wore underneath,\n"
+        "wasn\u2019t the only weapon I\u2019d acquired or the deadliest, but it was my favorite.\n"
+        "The handle was fashioned from the bones of a long-extinct wolven\u2014a\n"
+        "creature that had been neither man nor beast but both\u2014and the blade made\n"
+        "of bloodstone honed to fatal sharpness.\n"
+        "\u201cAnd you know what that means,\u201d Airrick went on. \u201cThey must be\n"
+        "near. An attack will\u2014\u201d\n"
+        "\u201cNot sure this is the right conversation to be having,\u201d an older guard\n"
+        "direction. \u201cYou\u2019re in the presence of a lady.\u201d\n"
+        "A lady?\n")
+    got = vc.paragraphs(pdf)
+    assert [p[:16] for p in got] == ["Tonight, they we", "As was I.", "Hidden beneath t",
+                                     "\u201cAnd you know wh", "\u201cNot sure this i", "A lady?"]
+    assert "my favorite. The handle" in got[2]
