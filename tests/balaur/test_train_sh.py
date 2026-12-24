@@ -229,7 +229,7 @@ def test_reading_only_stages_need_less_card_memory():
     ps1 = os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1")
     with open(ps1, encoding="utf-8") as fh:
         text = fh.read()
-    assert ("$NeedMiB = if ($Stage -in 'qwen', 'narrator', 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-cast') { 5000 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } "
+    assert ("$NeedMiB = if ($Stage -in 'qwen', 'narrator', 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-cast', 'velvet-say') { 5000 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } "
             "elseif ($Stage -eq 'styletts-test') { 3000 } elseif ($Stage -in $StyleStages) { 6000 } else { 6500 }") in text
     assert "this stage needs about $NeedMiB MiB" in text
 
@@ -262,8 +262,8 @@ def test_narrator_stage_runs_in_the_qwen_image_only():
     with open(ps1, encoding="utf-8") as fh:
         text = fh.read()
     assert "'narrator'" in text[text.index("[ValidateSet("):text.index("[string]$Stage")]
-    assert "} elseif ($Stage -notin 'narrator', 'qwen-server', 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-cast') {\n  Step 'Building the training image" in text
-    assert "if ($Stage -in 'qwen', 'narrator', 'qwen-server', 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-cast') {\n  Step 'Building the Qwen3-TTS image" in text
+    assert "} elseif ($Stage -notin 'narrator', 'qwen-server', 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-cast', 'velvet-say') {\n  Step 'Building the training image" in text
+    assert "if ($Stage -in 'qwen', 'narrator', 'qwen-server', 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-cast', 'velvet-say') {\n  Step 'Building the Qwen3-TTS image" in text
     assert '$QwenImage python -m balaur.narrator --out /work/narrators' in text
 
 
