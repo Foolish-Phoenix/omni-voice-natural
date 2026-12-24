@@ -81,3 +81,13 @@ def test_the_finished_copy_has_a_faint_decay_and_a_room_tone_under_its_silence()
     quiet = out[int(0.8 * rate):]
     rms = 20 * np.log10(np.sqrt(np.mean(quiet ** 2)))
     assert -75 < rms < -62                                    # a hush, not silence and not static
+
+
+def test_two_pages_copied_from_a_pdf_with_a_blank_line_between_are_split_into_their_paragraphs():
+    line = "word " * 15
+    page = (f"{line}\n{line}\nShe left.\n\u201cWait,\u201d he said.\n{line}\nThe end.\n\n"
+            f"{line}\n{line}\nAnd then.\nA new start here.")
+    got = vc.paragraphs(page)
+    assert len(got) == 4                     # the pages' break, and each short sentence end before a new one
+    assert got[0].endswith("She left.") and got[1].startswith("\u201cWait") and got[1].endswith("The end.")
+    assert got[2].endswith("And then.") and got[3] == "A new start here."

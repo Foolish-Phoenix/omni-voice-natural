@@ -56,9 +56,12 @@ shutters, and somewhere down the lane a dog barked twice and then went quiet.
 cold gets in everywhere.\u201d"""
 PARAGRAPH_S = 0.5   # the server's pause between paragraphs (BOOK_PARAGRAPH_PAUSE_S)
 SEED = 2468
-WAYS = ("1-now", "2-lean", "3-quotes", "4-flow", "5-flow-altered", "6-lean-warm", "7-lean-warmer")
+WAYS = ("1-now", "2-lean", "3-quotes", "4-flow", "5-flow-altered", "6-lean-warm", "7-lean-warmer", "8-velvet-now")
 # The lean reader with Qwen's sampling warmer than its default 0.9, so sentence-final words vary more
-WARMTH = {"6-lean-warm": 1.05, "7-lean-warmer": 1.2}
+WARMTH = {"6-lean-warm": 1.05, "7-lean-warmer": 1.2, "8-velvet-now": 1.2}
+# 8-velvet-now: the reader as installed on 2026-12-24 (lean at 1.2, flat long words read again, clicks and crackle
+# hushed) on the page as it is now (the user added a second page), finished like the books
+LEAN_WAYS = ("2-lean", "6-lean-warm", "7-lean-warmer", "8-velvet-now")
 # The finished copies (<way>-finished.wav) get what the server would add: a faint decay so words don't stop dead (the
 # user chose reflections within 26 ms; 97 ms was heard as a room), and a faint room tone so pauses aren't digital silence
 FINISH_TAPS = ((0.009, 0.10), (0.017, 0.06), (0.026, 0.035))
@@ -77,23 +80,24 @@ SHORT_LINE = 0.85   # of the page's usual (median) line length
 
 
 def paragraphs(text: str) -> list:
-    """The page's paragraphs: apart by a blank line, each one's lines joined. A page with no blank lines (copied from a
-    PDF) is split where a line ends a sentence or quote and the next starts a new one."""
+    """The page's paragraphs. Blocks apart by a blank line are paragraphs, or pages copied from a PDF (the user,
+    2026-12-24: two pages with a blank line between): within each block a paragraph ends where a line ends a sentence
+    or quote, is shorter than the pages' usual line, and the next starts a new one."""
     text = text.replace("\r\n", "\n")
-    blocks = [b for b in text.split("\n\n") if b.strip()]
-    if len(blocks) > 1:
-        return [" ".join(b.split()) for b in blocks]
-    lines = [l.strip() for l in text.split("\n") if l.strip()]
+    blocks = [[l.strip() for l in b.split("\n") if l.strip()] for b in text.split("\n\n") if b.strip()]
+    lines = [l for b in blocks for l in b]
     full = float(np.median([len(l) for l in lines])) if lines else 0.0
-    out, current = [], []
-    for line in lines:
-        if (current and ENDS_PARAGRAPH.search(current[-1]) and STARTS_PARAGRAPH.match(line)
-                and len(current[-1]) < SHORT_LINE * full):
+    out = []
+    for block in blocks:
+        current = []
+        for line in block:
+            if (current and ENDS_PARAGRAPH.search(current[-1]) and STARTS_PARAGRAPH.match(line)
+                    and len(current[-1]) < SHORT_LINE * full):
+                out.append(" ".join(current))
+                current = []
+            current.append(line)
+        if current:
             out.append(" ".join(current))
-            current = []
-        current.append(line)
-    if current:
-        out.append(" ".join(current))
     return [" ".join(p.split()) for p in out]
 
 
@@ -117,7 +121,7 @@ def finished(audio: np.ndarray, rate: int) -> np.ndarray:
 
 def plan(way: str, paragraph: str) -> list:
     """(text, gap after it) for one paragraph read `way`."""
-    if way in ("2-lean", "6-lean-warm", "7-lean-warmer"):
+    if way in LEAN_WAYS:
         return qs.lean_units(paragraph)
     if way == "3-quotes":
         parts = pieces(paragraph)
@@ -147,7 +151,7 @@ def read_way(way: str, page: list, items: list, voice_db: float, name: str = qs.
         if way == "3-quotes":
             audios = once(texts, items)
         else:
-            lean = way in ("2-lean", "6-lean-warm", "7-lean-warmer")
+            lean = way in LEAN_WAYS
             audios = qs.read_pieces(texts, items, voice_db, lean=lean, ref=qs.sample_measure(name) if lean else None)
         for audio, (_, gap) in zip(audios, steps):
             parts.append(audio)
@@ -205,7 +209,7 @@ def main() -> None:
                 audio = read_way(way, page, items, voice_db, args.voice)
                 qs.SAMPLING = {}
                 sf.write(file, audio, qs.RATE)
-            if way in ("2-lean",) + tuple(WARMTH):
+            if way in LEAN_WAYS:
                 done = os.path.join(args.out, way + "-finished.wav")
                 if not os.path.exists(done):
                     sf.write(done, finished(audio, qs.RATE), qs.RATE)
