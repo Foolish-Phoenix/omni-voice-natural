@@ -264,7 +264,12 @@ if ($Stage -eq 'qwen-server') {
     Copy-Item (Join-Path $from 'voice.wav'), (Join-Path $from 'voice.txt') $velvet
     Write-Host "Velvet's sample copied from $from"
   }
-  # velvet's cast (-Stage velvet-cast): velvet doing the voices; else the bank of readers
+  # velvet's cast (-Stage velvet-cast): the voices the user chose, and the least flat take for the rest (a bank picked
+  # by hand with velvet-cast-pick stays as it is)
+  if (Test-Path (Join-Path $Dir 'velvet-cast\characters.json')) {
+    docker run --rm -v "${Dir}:/work" $QwenImage python -m balaur.velvet_cast --pick-only --out /work/velvet-cast
+    if ($LASTEXITCODE -ne 0) { Stop-With "Choosing velvet's cast failed - send Claude the lines above." }
+  }
   $bank = if (Test-Path (Join-Path $Dir 'velvet-cast\voicebank.json')) { Join-Path $Dir 'velvet-cast' } else { Join-Path $Dir 'voicebank' }
   New-Item -ItemType Directory -Force -Path $bank, (Join-Path $Dir 'hf') | Out-Null
   docker stop balaur-omnivoice *> $null

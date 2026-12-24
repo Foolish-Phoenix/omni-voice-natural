@@ -25,7 +25,7 @@ import os
 import numpy as np
 
 from balaur import listening
-from balaur.velvet_clip import BASE, DESIGN, LANGUAGE, likeness
+from balaur.velvet_clip import BASE, DESIGN, LANGUAGE, likeness, pitch_range
 
 SEED = 9753
 MIN_WPM = 90        # a take slower than this ran on past its line: read again, up to RETRIES times
@@ -134,6 +134,73 @@ def characters_file(chars=CHARACTERS) -> dict:
     return {"characters": [{"id": c, "gender": g, "describe": d} for c, g, d, *_ in chars]}
 
 
+# The cast as the user chose it (2026-12-24, listening to the takes): m22-1-long is really good (velvet doing it), m23
+# and m24 their own designed voices (round 1's picks, read long), f24 left out (velvet reads her); m21 and f21-f23 were
+# passable - their best round-2 take is chosen by ear's proxy (auto_pick). -Stage velvet-cast-pick still overrides
+CHOSEN = {"m22": ("m22-1-long", False), "m23": ("m23-2-long", True), "m24": ("m24-1-long", True)}
+AUTO = {"m21": (3, 4, 5), "f21": (3, 4, 5), "f22": (3, 4, 5), "f23": (3, 4, 5)}
+RANGE_WEIGHT = 0.3      # a semitone more pitch range weighs as this many fewer flat long words a minute
+
+
+def find_take(out: str, name: str) -> str:
+    """The take's path without .wav, in takes-2 or takes (the user moved round 2 there by hand); "" if missing."""
+    for folder in (LONG_FOLDER, FOLDERS[PERFORMING]):
+        stem = os.path.join(out, folder, name)
+        if os.path.exists(stem + ".wav"):
+            return stem
+    return ""
+
+
+def flatness(audio: np.ndarray, rate: int) -> float:
+    """Flat long words a minute, less RANGE_WEIGHT per semitone of pitch range: lower reads less robotic."""
+    from balaur.qwen_server import flat_stretches
+
+    return flat_stretches(audio, rate) / max(len(audio) / rate, 1e-6) * 60 - RANGE_WEIGHT * pitch_range(audio, rate)
+
+
+def auto_pick(out: str) -> list:
+    """The cast's voices as the user chose them, and the least flat round-2 take for the rest, copied to clips/ and
+    written to voicebank.json; a bank the user picked by hand is left as it is. The picked names back."""
+    import shutil
+
+    bank = os.path.join(out, "voicebank.json")
+    try:
+        with open(bank, encoding="utf-8-sig") as fh:
+            current = json.load(fh)
+        if current.get("picked") and not current.get("auto"):
+            return [v.get("take", v.get("id")) for v in current.get("voices", [])]
+    except (OSError, ValueError, AttributeError):
+        pass
+    import soundfile as sf
+
+    known = {c: (g, d) for c, g, d, *_ in CHARACTERS}
+    picks = {}
+    for cid, (name, own) in CHOSEN.items():
+        if find_take(out, name):
+            picks[cid] = (name, own)
+    for cid, takes in AUTO.items():
+        scored = []
+        for take in takes:
+            stem = find_take(out, f"{cid}-{take}")
+            if stem and os.path.exists(stem + "-as-velvet.wav"):
+                audio, rate = sf.read(stem + "-as-velvet.wav", dtype="float32")
+                scored.append((flatness(audio if audio.ndim == 1 else audio.mean(axis=1), rate), f"{cid}-{take}"))
+        if scored:
+            picks[cid] = (min(scored)[1], False)
+    os.makedirs(os.path.join(out, "clips"), exist_ok=True)
+    voices = []
+    for cid, (name, own) in picks.items():
+        stem = find_take(out, name)
+        for ext in (".wav", ".txt"):
+            shutil.copyfile(stem + ext, os.path.join(out, "clips", cid + ext))
+        gender, describe = known[cid]
+        voices.append({"id": cid, "gender": gender, "describe": describe, "own": own, "take": name,
+                       "notes": "its own voice" if own else "velvet doing the voice"})
+    with open(bank, "w", encoding="utf-8") as fh:
+        json.dump({"speaker": "velvet", "picked": True, "auto": True, "voices": voices}, fh, indent=2)
+    return [v["take"] for v in voices]
+
+
 def main() -> None:
     import soundfile as sf
     import torch
@@ -144,7 +211,11 @@ def main() -> None:
     ap.add_argument("--voice", default="/voice", help="velvet's sample folder (voice.wav, voice.txt)")
     ap.add_argument("--out", default="/work/velvet-cast")
     ap.add_argument("--device", default="cuda:0")
+    ap.add_argument("--pick-only", action="store_true", help="only choose the cast from the takes there (no card)")
     args = ap.parse_args()
+    if args.pick_only:
+        print("velvet's cast: " + (", ".join(auto_pick(args.out)) or "none - she reads everyone"), flush=True)
+        return
     for folder in set(FOLDERS.values()) | {LONG_FOLDER}:
         os.makedirs(os.path.join(args.out, folder), exist_ok=True)
     os.makedirs(os.path.join(args.out, "clips"), exist_ok=True)
