@@ -225,3 +225,18 @@ def test_a_long_word_held_on_one_pitch_counts_as_flat_and_a_gliding_one_does_not
     glide = (0.3 * np.sin(2 * np.pi * 240 * t - 2 * np.pi * 60 * t * t / 0.7)).astype(np.float32)   # 240 Hz down to 180
     assert qs.flat_stretches(np.concatenate([gap, held, gap])) == 1
     assert qs.flat_stretches(np.concatenate([gap, glide, gap])) == 0
+
+
+def test_a_click_in_a_pause_is_quietened_but_a_hard_consonant_before_a_word_is_kept():
+    rate = qs.RATE
+    rng = np.random.default_rng(1)
+    hush = (0.0002 * rng.standard_normal(rate)).astype(np.float32)
+    click = hush.copy()
+    click[12000:12010] = 0.05                                    # a 0.4 ms spike in the silence
+    out = qs.quiet_clicks(click)
+    assert np.abs(out[12000:12010]).max() < 0.01
+    word = hush.copy()
+    word[12000:12010] = 0.05                                     # the same burst, then a vowel
+    t = np.arange(4800) / rate
+    word[12480:12480 + 4800] += (0.2 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
+    assert np.abs(qs.quiet_clicks(word)[12000:12010]).max() > 0.04

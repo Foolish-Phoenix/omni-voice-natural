@@ -202,6 +202,59 @@ def loudness(audio: np.ndarray, rate: int = RATE) -> float:
     return float(np.median(voiced))
 
 
+# A click in a pause (the user, 2026-12-24: a crackle in the pause after "favorite"): Qwen sometimes leaves a burst that
+# jumps CLICK_JUMP_DB or more out of the silence in one CLICK_FRAME_S frame, spiky (peak over CLICK_CREST times its
+# RMS), quieter than CLICK_LOUDEST_DB, and gone again within CLICK_GONE_S. A word that starts with a hard consonant
+# jumps the same way but is followed by speech (louder than CLICK_SPEECH_DB) within CLICK_SPEECH_S, so it stays; so does
+# a breath (no spike, a slow swell)
+CLICK_FRAME_S = 0.01
+CLICK_BEFORE_S = 0.05
+CLICK_JUMP_DB = 15.0
+CLICK_LOUDEST_DB = -35.0
+CLICK_CREST = 4.0
+CLICK_GONE_S = 0.04
+CLICK_SPEECH_DB = -30.0
+CLICK_SPEECH_S = 0.15
+CLICK_EDGE_S = 0.003
+
+
+def quiet_clicks(audio: np.ndarray, rate: int = RATE) -> np.ndarray:
+    """The audio with each click in a pause brought down to the silence around it."""
+    hop = max(1, int(CLICK_FRAME_S * rate))
+    n = len(audio) // hop
+    if n < 3:
+        return audio
+    frames = audio[:n * hop].reshape(n, hop)
+    rms = np.sqrt((frames.astype(np.float64) ** 2).mean(axis=1)) + 1e-9
+    db = 20 * np.log10(rms)
+    crest = np.abs(frames).max(axis=1) / rms
+    before = int(round(CLICK_BEFORE_S / CLICK_FRAME_S))
+    gone = int(round(CLICK_GONE_S / CLICK_FRAME_S))
+    speech = int(round(CLICK_SPEECH_S / CLICK_FRAME_S))
+    out = audio.copy()
+    edge = max(1, int(CLICK_EDGE_S * rate))
+    i = before
+    while i < n - 1:
+        floor = float(np.median(db[i - before:i]))
+        if (db[i] - floor >= CLICK_JUMP_DB and db[i] < CLICK_LOUDEST_DB and crest[i] >= CLICK_CREST
+                and (db[i + 1:i + 1 + gone] < floor + 12).any() and not (db[i + 1:i + 1 + speech] > CLICK_SPEECH_DB).any()):
+            end = i + 1
+            while end < min(n, i + 1 + gone) and db[end] >= floor + 6:
+                end += 1
+            low = 10 ** ((floor - float(db[i:end].max())) / 20)
+            start, stop = max(0, i * hop - edge), min(len(out), end * hop + edge)    # fades just outside the click
+            gain = np.full(stop - start, low, dtype=np.float32)
+            ramp = (0.5 - 0.5 * np.cos(np.linspace(0, np.pi, edge))).astype(np.float32)
+            head, tail = i * hop - start, stop - end * hop
+            gain[:head] = 1 + (low - 1) * ramp[:head]
+            gain[len(gain) - tail:] = 1 + (low - 1) * ramp[::-1][edge - tail:]
+            out[start:stop] *= gain
+            i = end
+        else:
+            i += 1
+    return out
+
+
 def cap_pauses(audio: np.ndarray, rate: int = RATE, longest: float = MAX_PAUSE_S) -> np.ndarray:
     """The audio with every inside pause longer than `longest` cut down to it (the middle of the pause goes)."""
     hop = int(rate * HOP_S)
@@ -451,6 +504,7 @@ def read_pieces(texts: list, items: list, voice_db: float, lean: bool = False, r
         todo = again
     if lean and ref is not None:
         best = [slowed(t, a, ref) for t, a in zip(texts, best)]
+    best = [quiet_clicks(a) for a in best]
     return [cap_pauses(a, longest=LEAN_MAX_PAUSE_S) if lean else cap_pauses(a) for a in best]
 
 
