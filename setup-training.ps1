@@ -68,6 +68,7 @@ param(
   [string]$Branch = 'main',
   # -Stage narrator -Cpu: only each candidate's clip, on the processor, beside a running training (no card needed)
   [switch]$Cpu,
+  [switch]$Own,   # velvet-cast-pick: the character's own designed voice, not velvet doing it
   [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -205,16 +206,28 @@ if ($Stage -eq 'velvet-pick') {
   exit 0
 }
 
-# -Stage velvet-cast-pick -Name m21-2: take 2 becomes that character's clip in velvet's cast (velvet-cast\clips)
+# -Stage velvet-cast-pick -Name m22-1: that take becomes the character's clip in velvet's cast (velvet-cast\clips) and
+# the character joins the cast (voicebank.json): velvet doing that voice, or with -Own the designed voice itself.
+# A character with no pick is read by velvet as narrator
 if ($Stage -eq 'velvet-cast-pick') {
-  if ($Name -notmatch '^([mf]\d{2})-(\d+)$') { Stop-With "Name a take like m21-2 (the takes are in $Dir\velvet-cast\takes)." }
+  if ($Name -notmatch '^([mf]\d{2})-(\d+)$') { Stop-With "Name a take like m22-1 (the takes are in $Dir\velvet-cast\takes)." }
   $cid = $Matches[1]
-  $take = Join-Path $Dir "velvet-cast\takes\$Name"
-  if (-not (Test-Path "$take.wav")) { Stop-With "No $Name.wav in $Dir\velvet-cast\takes." }
-  Copy-Item -Force "$take.wav" (Join-Path $Dir "velvet-cast\clips\$cid.wav")
-  Copy-Item -Force "$take.txt" (Join-Path $Dir "velvet-cast\clips\$cid.txt")
+  $castDir = Join-Path $Dir 'velvet-cast'
+  $take = Join-Path $castDir "takes\$Name"
+  if (-not (Test-Path "$take.wav")) { Stop-With "No $Name.wav in $castDir\takes." }
+  $known = (Get-Content -Raw (Join-Path $castDir 'characters.json') | ConvertFrom-Json).characters | Where-Object { $_.id -eq $cid }
+  if (-not $known) { Stop-With "No character $cid in $castDir\characters.json - run -Stage velvet-cast first." }
+  New-Item -ItemType Directory -Force -Path (Join-Path $castDir 'clips') | Out-Null
+  Copy-Item -Force "$take.wav" (Join-Path $castDir "clips\$cid.wav")
+  Copy-Item -Force "$take.txt" (Join-Path $castDir "clips\$cid.txt")
+  $bankFile = Join-Path $castDir 'voicebank.json'
+  $bank = if (Test-Path $bankFile) { Get-Content -Raw $bankFile | ConvertFrom-Json } else { $null }
+  $voices = @(if ($bank -and $bank.picked) { $bank.voices | Where-Object { $_.id -ne $cid } })
+  $voices += [pscustomobject]@{ id = $cid; gender = $known.gender; describe = $known.describe; notes = $(if ($Own) { 'its own voice' } else { 'velvet doing the voice' }); own = [bool]$Own; take = $Name }
+  [pscustomobject]@{ speaker = 'velvet'; picked = $true; voices = $voices } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 $bankFile
   if (docker ps -q -f 'name=^balaur-qwen$') { docker restart balaur-qwen | Out-Null; Write-Host 'The Qwen reader restarts with it (about a minute).' }
-  Write-Host "`n$Name is velvet's voice for $cid now." -ForegroundColor Green
+  $how = if ($Own) { 'its own designed voice' } else { 'velvet doing the voice' }
+  Write-Host "`n$Name is $cid's voice now ($how). In the cast: $(($voices | ForEach-Object { $_.id }) -join ', ')." -ForegroundColor Green
   exit 0
 }
 
@@ -390,7 +403,7 @@ switch ($Stage) {
   'velvet-clips' { Write-Host "`nDone. Listen in $Dir\velvet-clips\calm (also on Drive, 'velvet-clips/calm'); summary.txt has pace, pauses and phrase ends. Then -Stage velvet-pick -Name <the one you like, e.g. road-2>." -ForegroundColor Green }
   'velvet-samples' { Write-Host "`nDone. Listen in $Dir\velvet-samples (also on Drive, 'velvet-samples'): orig-* read from her original design sample (as lantern-2 was), copy-* from lantern-2; summary.txt compares them with lantern-2. Then -Stage velvet-pick -Name <e.g. orig-lantern-1>." -ForegroundColor Green }
   'velvet-compare' { Write-Host "`nDone. Listen to 2-lean-finished, 6-lean-warm-finished and 7-lean-warmer-finished (the lean reader at Qwen's default, a warmer and a warmest setting, each with the faint decay and room tone); a file already there is not read again in $Dir\velvet-compare (also on Drive, 'velvet-compare'), and tell Claude which reads best." -ForegroundColor Green }
-  'velvet-cast' { Write-Host "`nDone. Listen to the *-as-velvet takes in $Dir\velvet-cast\takes (also on Drive, 'velvet-cast'): velvet doing each character (m21 gruff old man, m22 cocky young man, m23 cold noble, m24 big hearty man, f21 bright young woman, f22 stern older woman, f23 gentle woman, f24 sarcastic young woman). Take 1 is used; -Stage velvet-cast-pick -Name m21-2 swaps in take 2. Then -Stage qwen-server." -ForegroundColor Green }
+  'velvet-cast' { Write-Host "`nDone. Listen to the *-as-velvet takes in $Dir\velvet-cast\takes (also on Drive, 'velvet-cast'): velvet doing each character (m21 gruff old man, m22 cocky young man, m23 cold noble, m24 big hearty man, f21 bright young woman, f22 stern older woman, f23 gentle woman, f24 sarcastic young woman). Pick each one you like: -Stage velvet-cast-pick -Name m22-1 (velvet doing it), add -Own for the designed take itself; a character with no pick is read by velvet as narrator. Then -Stage qwen-server." -ForegroundColor Green }
   'velvet-lively' { Write-Host "`nDone. Listen to the lively-* and design-* takes in $Dir\velvet-clips\lively (also on Drive, 'velvet-clips/lively'); summary-lively.txt has pitch range (more = livelier) and likeness to her (below about 0.85 she is someone else). Then -Stage velvet-pick -Name <e.g. lively-dare-2>." -ForegroundColor Green }
   'narrator' { Write-Host "`nDone. Listen in $Dir\narrators: each candidate's voice.wav, scene.wav and passage-1.wav. Delete a folder to design that one again. Then -Stage styletts-test reads with each of them (6-styletts-*)." -ForegroundColor Green }
   'styletts-test' { Write-Host "`nDone. Listen to the 4-styletts-* and 5-styletts-* folders in $Dir\qwen-test (summary-styletts-*.txt has pace)." -ForegroundColor Green }

@@ -376,7 +376,7 @@ def wav_bytes(audio: np.ndarray, rate: int = RATE) -> bytes:
 def bank_voices(bank_dir: str = BANK_DIR) -> list:
     """The bank's readers whose clip is there, with only what the cast needs."""
     try:
-        with open(os.path.join(bank_dir, "voicebank.json"), encoding="utf-8") as fh:
+        with open(os.path.join(bank_dir, "voicebank.json"), encoding="utf-8-sig") as fh:   # PowerShell 5 writes a BOM
             voices = json.load(fh).get("voices", [])
     except (OSError, ValueError, AttributeError):
         return []
@@ -392,11 +392,21 @@ def bank_speaker(bank_dir: str = BANK_DIR) -> str:
     """The saved voice whose identity every bank voice keeps ("speaker" in voicebank.json: velvet doing the voices -
     the bank's clips give each character's manner, her speaker embedding who is speaking); "" for a bank of readers."""
     try:
-        with open(os.path.join(bank_dir, "voicebank.json"), encoding="utf-8") as fh:
+        with open(os.path.join(bank_dir, "voicebank.json"), encoding="utf-8-sig") as fh:   # PowerShell 5 writes a BOM
             speaker = json.load(fh).get("speaker", "")
     except (OSError, ValueError, AttributeError):
         return ""
     return speaker if isinstance(speaker, str) and VOICE_NAME.match(speaker) else ""
+
+
+def bank_own(cid: str, bank_dir: str = BANK_DIR) -> bool:
+    """Whether the user picked this bank voice's own designed voice ("own": true) rather than velvet doing it."""
+    try:
+        with open(os.path.join(bank_dir, "voicebank.json"), encoding="utf-8-sig") as fh:   # PowerShell 5 writes a BOM
+            voices = json.load(fh).get("voices", [])
+    except (OSError, ValueError, AttributeError):
+        return False
+    return any(isinstance(v, dict) and v.get("id") == cid and v.get("own") is True for v in voices)
 
 
 def voice_files(name: str) -> tuple:
@@ -468,7 +478,7 @@ def voice(name: str):
                                                                  for m in more])
         items[0].ref_spk_embedding = embeddings.mean(dim=0)
         log.info("Voice %s: speaker embedding averaged over %d clips", name, len(extra) + 1)
-    speaker = bank_speaker() if name.startswith(BANK_PREFIX) else ""
+    speaker = bank_speaker() if name.startswith(BANK_PREFIX) and not bank_own(name[len(BANK_PREFIX):]) else ""
     if speaker and speaker != name and voice(speaker) is not None:
         items[0].ref_spk_embedding = voice(speaker)[0][0].ref_spk_embedding.to(items[0].ref_spk_embedding)
         log.info("Voice %s: read as %s doing the voice", name, speaker)
