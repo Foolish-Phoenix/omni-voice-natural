@@ -71,6 +71,10 @@ LEAN_MAX_GAP_S = 2.0      # a silence this long inside a reading: a stall
 LEAN_MAX_PAUSE_S = 1.2    # only pauses longer than this are shortened
 EDGE_END_S = 0.15         # silence kept after the last word, so she ends the way she ends
 EDGE_FADE_IN_S, EDGE_FADE_OUT_S = 0.01, 0.03
+# Every phrase that ends in a pause (and the reading's end) fades lightly over its last moment, so a word never ends
+# abruptly ("teeth." at 0:18 of the comparison - the user, 2026-12-23)
+PAUSE_FADE_S = 0.07       # how long the fade into a pause takes
+PAUSE_FADE_FLOOR = 0.25   # the level it fades to at the pause's start (the pause itself is quiet already)
 MAX_CLIP_BYTES = 10_000_000
 MAX_REF_TEXT_CHARS = 600
 MAX_BANK_TEXT = 200
@@ -200,6 +204,28 @@ def fault(text: str, audio: np.ndarray, voice_db: float, rate: int = RATE) -> fl
     off += max(0.0, max(gaps, default=0.0) - MAX_GAP_S)
     off += max(0.0, loudness(audio, rate) - voice_db - SHOUT_DB) / 3
     return off
+
+
+def fade_into_pauses(audio: np.ndarray, rate: int = RATE) -> np.ndarray:
+    """The reading with each phrase's last PAUSE_FADE_S faded down to PAUSE_FADE_FLOOR where a pause (or the end)
+    follows, and the pause's own start eased from there to its level: her words trail off instead of stopping."""
+    if len(audio) == 0:
+        return audio
+    out = np.array(audio, dtype=np.float32)
+    hop = int(rate * HOP_S)
+    n = int(rate * PAUSE_FADE_S)
+    db = frame_db(out, rate)
+    loud = np.flatnonzero(db > listening.QUIET_DB)
+    ends = [start * hop for start, _ in phrase_end.pauses(out / (np.abs(out).max() + 1e-9), rate)]
+    if len(loud):
+        ends.append(min(len(out), (loud[-1] + 1) * hop))
+    curve = PAUSE_FADE_FLOOR + (1 - PAUSE_FADE_FLOOR) * 0.5 * (1 + np.cos(np.linspace(0, np.pi, n)))
+    for end in ends:
+        a = max(0, end - n)
+        out[a:end] *= curve[n - (end - a):]
+        b = min(len(out), end + n)
+        out[end:b] *= np.linspace(PAUSE_FADE_FLOOR, 1, n)[:b - end] if b > end else 1
+    return out
 
 
 def lean_fault(text: str, audio: np.ndarray, voice_db: float, rate: int = RATE) -> float:
@@ -333,7 +359,7 @@ def read_pieces(texts: list, items: list, voice_db: float, lean: bool = False) -
         again = []
         for i, wav in zip(todo, wavs):
             raw = np.asarray(wav, dtype=np.float32).squeeze()
-            audio = soft_edges(raw, rate) if lean else listening.trim(raw, rate)
+            audio = fade_into_pauses(soft_edges(raw, rate) if lean else listening.trim(raw, rate), rate)
             off = judge(texts[i], audio, voice_db, rate)
             if faults[i] is None or off < faults[i]:
                 best[i], faults[i] = audio, off

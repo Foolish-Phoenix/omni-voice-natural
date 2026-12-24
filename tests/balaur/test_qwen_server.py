@@ -128,3 +128,15 @@ def test_lean_reads_once_unless_broken_and_keeps_her_ending():
 
 def test_lean_is_the_default_mode():
     assert qs.MODE == "lean"
+
+
+def test_a_word_before_a_pause_trails_off_instead_of_stopping():
+    rate = qs.RATE
+    t = np.arange(int(rate * 2.5)) / rate
+    # a word that stops dead at 1.0 s, a pause, a word from 1.6 s
+    audio = np.where((t < 1.0) | (t > 1.6), 0.5 * np.sin(2 * np.pi * 220 * t), 0.0).astype(np.float32)
+    out = qs.fade_into_pauses(audio, rate)
+    level = lambda x, a, b: float(np.sqrt(np.mean(x[int(a * rate):int(b * rate)] ** 2)))
+    assert level(out, 0.5, 0.8) == level(audio, 0.5, 0.8)           # the phrase itself is untouched
+    assert level(out, 0.985, 1.0) < 0.5 * level(audio, 0.985, 1.0)  # its last moment eases down
+    assert level(out, 2.0, 2.3) == level(audio, 2.0, 2.3)
