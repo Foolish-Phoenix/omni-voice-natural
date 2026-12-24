@@ -17,7 +17,7 @@ def test_each_way_cuts_the_text_differently_and_reads_it():
     calls = []
 
     class Fake:
-        def generate_voice_clone(self, text, language, voice_clone_prompt):
+        def generate_voice_clone(self, text, language, voice_clone_prompt, **sampling):
             calls.append(list(text))
             # a reader's pace: 0.4 s a word
             waves = []

@@ -47,7 +47,7 @@ def test_pieces_are_read_together_and_only_faulty_ones_again():
     calls = []
 
     class Fake:
-        def generate_voice_clone(self, text, language, voice_clone_prompt):
+        def generate_voice_clone(self, text, language, voice_clone_prompt, **sampling):
             calls.append(list(text))
             # the second piece is shouted the first time only
             loud = [0.95 if (t == "two" and len(calls) == 1) else 0.3 for t in text]
@@ -64,7 +64,7 @@ def test_one_by_one_when_asked():
     calls = []
 
     class Fake:
-        def generate_voice_clone(self, text, language, voice_clone_prompt):
+        def generate_voice_clone(self, text, language, voice_clone_prompt, **sampling):
             calls.append(list(text))
             return [tone(2) for _ in text], RATE
 
@@ -109,7 +109,7 @@ def test_lean_reads_once_unless_broken_and_keeps_her_ending():
     rate = qs.RATE
 
     class Fake:
-        def generate_voice_clone(self, text, language, voice_clone_prompt):
+        def generate_voice_clone(self, text, language, voice_clone_prompt, **sampling):
             calls.append(list(text))
             t = np.arange(int(rate * 3)) / rate
             # three seconds of voice, a soft tail, then silence
@@ -167,7 +167,7 @@ def test_flow_reads_each_part_with_the_last_one_as_context():
             prompts.append(ref_text)
             return [Item()]
 
-        def generate_voice_clone(self, text, language, voice_clone_prompt):
+        def generate_voice_clone(self, text, language, voice_clone_prompt, **sampling):
             texts.append(text[0])
             t = np.arange(int(rate * 0.4 * len(text[0].split()))) / rate
             return [(0.3 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)], rate
@@ -204,7 +204,7 @@ def test_lean_reads_a_rushed_take_again_and_slows_the_best_one():
     ref = {"pitch": 5.0, "spread": 0.0, "wpm": 168.0, "loud": -20.0}
 
     class Fake:
-        def generate_voice_clone(self, text, language, voice_clone_prompt):
+        def generate_voice_clone(self, text, language, voice_clone_prompt, **sampling):
             calls.append(1)
             t = np.arange(int(rate * 8.0)) / rate      # 30 words in 8 s: 225 wpm, rushed
             return [(0.3 * np.sin(2 * np.pi * 200 * t)).astype(np.float32) for _ in text], rate
@@ -264,3 +264,7 @@ def test_a_bank_of_velvet_doing_the_voices_names_her_as_its_speaker(tmp_path):
     assert qs.bank_speaker(str(tmp_path)) == ""
     (tmp_path / "voicebank.json").write_text('{"voices": []}')
     assert qs.bank_speaker(str(tmp_path)) == ""
+
+
+def test_she_reads_at_the_warmer_setting_the_user_chose():
+    assert qs.SAMPLING == {"temperature": qs.TEMPERATURE} and qs.TEMPERATURE == 1.2

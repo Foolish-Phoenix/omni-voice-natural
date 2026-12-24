@@ -478,9 +478,10 @@ def voice(name: str):
 
 
 # Qwen's sampling settings for each reading (temperature: the model's default is 0.9; higher lets her vary more, the
-# user heard sentence-final words such as "favorite" and "sharpness" said flat). QWEN_TEMPERATURE sets it; empty keeps
-# the model's own
-SAMPLING = {"temperature": float(os.environ["QWEN_TEMPERATURE"])} if os.environ.get("QWEN_TEMPERATURE") else {}
+# user heard sentence-final words such as "favorite" and "sharpness" said flat, and chose 1.2 over 1.05 - 7-lean-warmer,
+# 2026-12-24). QWEN_TEMPERATURE sets another
+TEMPERATURE = 1.2
+SAMPLING = {"temperature": float(os.environ.get("QWEN_TEMPERATURE") or TEMPERATURE)}
 
 
 def liveliness(text: str, audio: np.ndarray, ref: dict, rate: int = RATE) -> float:
