@@ -215,3 +215,13 @@ def test_lean_reads_a_rushed_take_again_and_slows_the_best_one():
     seconds = len(out[0]) / rate
     assert seconds > 8.0 / qs.LEAN_SLOWEST - 0.4        # slowed, by 10% at most
     qs.state["model"] = None
+
+
+def test_a_long_word_held_on_one_pitch_counts_as_flat_and_a_gliding_one_does_not():
+    rate = qs.RATE
+    t = np.arange(int(rate * 0.7)) / rate
+    gap = np.zeros(int(rate * 0.3), dtype=np.float32)
+    held = (0.3 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
+    glide = (0.3 * np.sin(2 * np.pi * 240 * t - 2 * np.pi * 60 * t * t / 0.7)).astype(np.float32)   # 240 Hz down to 180
+    assert qs.flat_stretches(np.concatenate([gap, held, gap])) == 1
+    assert qs.flat_stretches(np.concatenate([gap, glide, gap])) == 0

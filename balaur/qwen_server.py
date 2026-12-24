@@ -76,6 +76,7 @@ LEAN_PACE_SHARE = 1.10
 LEAN_SPREAD_SHARE = 0.75
 LEAN_EVEN_PAUSES_SD = 0.12   # pause lengths varying less than this (seconds) over LEAN_EVEN_MIN pauses: a metronome
 LEAN_EVEN_MIN = 5
+LEAN_FLAT_SHARE = 1.3        # more flat long words a minute than this share of her sample's: read again
 # The best take still rushed: slowed (pitch kept) to LEAN_PACE_TARGET of the sample's pace, by LEAN_SLOWEST at most
 LEAN_PACE_TARGET = 1.05
 LEAN_SLOWEST = 0.90
@@ -372,12 +373,20 @@ def voice(name: str):
     return voices[name]
 
 
+# Qwen's sampling settings for each reading (temperature: the model's default is 0.9; higher lets her vary more, the
+# user heard sentence-final words such as "favorite" and "sharpness" said flat). QWEN_TEMPERATURE sets it; empty keeps
+# the model's own
+SAMPLING = {"temperature": float(os.environ["QWEN_TEMPERATURE"])} if os.environ.get("QWEN_TEMPERATURE") else {}
+
+
 def liveliness(text: str, audio: np.ndarray, ref: dict, rate: int = RATE) -> float:
-    """0 when a take moves like her sample; else how rushed, flat or metronome-even it is."""
+    """0 when a take moves like her sample; else how rushed, flat (overall or in its long words) or metronome-even."""
     m = measures(text, audio, rate)
     off = max(0.0, m["wpm"] / max(ref["wpm"], 1.0) - LEAN_PACE_SHARE) * 10
     if ref["spread"] >= 0.5:    # her sample's pitch was measured
         off += max(0.0, LEAN_SPREAD_SHARE - m["spread"] / ref["spread"]) * 5
+    if ref.get("flat"):
+        off += max(0.0, m["flat"] / ref["flat"] - LEAN_FLAT_SHARE) * 3
     gaps = [(e - s) * HOP_S for s, e in phrase_end.pauses(audio / (np.abs(audio).max() + 1e-9), rate)]
     if len(gaps) >= LEAN_EVEN_MIN:
         off += max(0.0, LEAN_EVEN_PAUSES_SD - float(np.std(gaps))) * 10
@@ -423,7 +432,7 @@ def read_pieces(texts: list, items: list, voice_db: float, lean: bool = False, r
         for start in range(0, len(todo), BATCH):
             batch = [texts[i] for i in todo[start:start + BATCH]]
             got, rate = state["model"].generate_voice_clone(text=batch, language=LANGUAGE,
-                                                            voice_clone_prompt=items * len(batch))
+                                                            voice_clone_prompt=items * len(batch), **SAMPLING)
             wavs += list(got)
         again = []
         for i, wav in zip(todo, wavs):
@@ -515,13 +524,53 @@ def flow_units(text: str) -> list:
     return parts + ([current] if current else [])
 
 
+# A long word said flat (the user, 2026-12-24: "favorite" and "sharpness" with no inflection; longer words need more
+# chance of it): a voiced stretch of FLAT_MIN_S or more whose pitch stays within FLAT_SPAN_ST, in FLAT_WIN_S windows.
+# Her sample take has about 9 a minute, the robotic 2-lean takes 14-17
+FLAT_WIN_S = 0.05
+FLAT_MIN_S = 0.45
+FLAT_SPAN_ST = 2.0
+FLAT_JUMP_ST = 4.0      # a window this far from both neighbours is the pitch tracker slipping an octave: smoothed over
+
+
+def flat_stretches(audio: np.ndarray, rate: int = RATE) -> int:
+    """How many long voiced stretches keep a flat pitch."""
+    f0 = phrase_end.pitch(audio / (np.abs(audio).max() + 1e-9), rate)
+    st = 12 * np.log2(f0 / 100.0)
+    win = max(1, int(round(FLAT_WIN_S / HOP_S)))
+    m = []
+    for i in range(0, len(st) - win + 1, win):
+        v = st[i:i + win]
+        v = v[np.isfinite(v)]
+        m.append(float(np.median(v)) if len(v) * 2 > win else np.nan)
+    m = np.array(m)
+    for i in range(1, len(m) - 1):
+        a, b = m[i - 1], m[i + 1]
+        if np.isfinite(a) and np.isfinite(b) and (not np.isfinite(m[i]) or
+                                                   (abs(m[i] - a) > FLAT_JUMP_ST and abs(m[i] - b) > FLAT_JUMP_ST)):
+            m[i] = (a + b) / 2      # an octave slip, or one unvoiced window inside a word
+    need = int(round(FLAT_MIN_S / FLAT_WIN_S))
+    count, i = 0, 0
+    while i < len(m):
+        j = i
+        while j < len(m) and np.isfinite(m[j]) and np.max(m[i:j + 1]) - np.min(m[i:j + 1]) < FLAT_SPAN_ST:
+            j += 1
+        if j - i >= need:
+            count += 1
+            i = j
+        else:
+            i += 1
+    return count
+
+
 def measures(text: str, audio: np.ndarray, rate: int = RATE) -> dict:
-    """A part's median pitch and spread (semitones), pace (wpm) and loudness (dB)."""
+    """A part's median pitch and spread (semitones), pace (wpm), loudness (dB) and flat long words a minute."""
     f0 = phrase_end.pitch(audio / (np.abs(audio).max() + 1e-9), rate)
     st = 12 * np.log2(f0[np.isfinite(f0)] / 100.0)
     seconds = max(len(audio) / rate, 1e-6)
     return {"pitch": float(np.median(st)) if len(st) else 0.0, "spread": float(np.std(st)) if len(st) else 0.0,
-            "wpm": len(WORD.findall(text)) / seconds * 60, "loud": loudness(audio, rate)}
+            "wpm": len(WORD.findall(text)) / seconds * 60, "loud": loudness(audio, rate),
+            "flat": flat_stretches(audio, rate) / seconds * 60}
 
 
 def deviation(m: dict, history) -> float:

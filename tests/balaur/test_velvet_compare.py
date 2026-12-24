@@ -69,3 +69,15 @@ def test_a_page_copied_from_a_pdf_is_split_into_its_paragraphs():
     assert [p[:16] for p in got] == ["Tonight, they we", "As was I.", "Hidden beneath t",
                                      "\u201cAnd you know wh", "\u201cNot sure this i", "A lady?"]
     assert "my favorite. The handle" in got[2]
+
+
+def test_the_finished_copy_has_a_faint_decay_and_a_room_tone_under_its_silence():
+    rate = 24000
+    audio = np.zeros(rate, dtype=np.float32)
+    audio[: rate // 2] = 0.3
+    out = vc.finished(audio, rate)
+    tail = out[rate // 2 + 10: rate // 2 + int(0.026 * rate) - 10]
+    assert np.abs(tail).mean() > 0.005                       # the word trails off instead of stopping dead
+    quiet = out[int(0.8 * rate):]
+    rms = 20 * np.log10(np.sqrt(np.mean(quiet ** 2)))
+    assert -75 < rms < -62                                    # a hush, not silence and not static

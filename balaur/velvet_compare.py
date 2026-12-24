@@ -56,7 +56,16 @@ shutters, and somewhere down the lane a dog barked twice and then went quiet.
 cold gets in everywhere.\u201d"""
 PARAGRAPH_S = 0.5   # the server's pause between paragraphs (BOOK_PARAGRAPH_PAUSE_S)
 SEED = 2468
-WAYS = ("1-now", "2-lean", "3-quotes", "4-flow", "5-flow-altered")
+WAYS = ("1-now", "2-lean", "3-quotes", "4-flow", "5-flow-altered", "6-lean-warm", "7-lean-warmer")
+# The lean reader with Qwen's sampling warmer than its default 0.9, so sentence-final words vary more
+WARMTH = {"6-lean-warm": 1.05, "7-lean-warmer": 1.2}
+# The finished copies (<way>-finished.wav) get what the server would add: a faint decay so words don't stop dead (the
+# user chose reflections within 26 ms; 97 ms was heard as a room), and a faint room tone so pauses aren't digital silence
+FINISH_TAPS = ((0.009, 0.10), (0.017, 0.06), (0.026, 0.035))
+FINISH_GAIN = 0.95
+ROOM_TONE_DB = -68.0        # RMS of the room tone (the user heard about -60 dB as static, -80 as silence)
+ROOM_TONE_HZ = 500.0        # a dark hush: white noise through a one-pole low-pass at this frequency
+ROOM_SEED = 1357
 
 
 # A line that ends a paragraph in text copied from a PDF (no blank lines, lines broken at the page width): it ends a
@@ -88,9 +97,27 @@ def paragraphs(text: str) -> list:
     return [" ".join(p.split()) for p in out]
 
 
+def finished(audio: np.ndarray, rate: int) -> np.ndarray:
+    """The audio as the server would finish it: the faint decay and the room tone."""
+    out = audio.astype(np.float64).copy()
+    for delay, gain in FINISH_TAPS:
+        n = int(round(delay * rate))
+        out[n:] += gain * audio[:-n]
+    out *= FINISH_GAIN
+    noise = np.random.default_rng(ROOM_SEED).standard_normal(len(out))
+    a = np.exp(-2 * np.pi * ROOM_TONE_HZ / rate)
+    hush = np.empty_like(noise)
+    level = 0.0
+    for i, v in enumerate(noise):       # one-pole low-pass
+        level = a * level + (1 - a) * v
+        hush[i] = level
+    hush *= 10 ** (ROOM_TONE_DB / 20) / (np.sqrt(np.mean(hush ** 2)) + 1e-12)
+    return (out + hush).astype(np.float32)
+
+
 def plan(way: str, paragraph: str) -> list:
     """(text, gap after it) for one paragraph read `way`."""
-    if way == "2-lean":
+    if way in ("2-lean", "6-lean-warm", "7-lean-warmer"):
         return qs.lean_units(paragraph)
     if way == "3-quotes":
         parts = pieces(paragraph)
@@ -120,7 +147,7 @@ def read_way(way: str, page: list, items: list, voice_db: float, name: str = qs.
         if way == "3-quotes":
             audios = once(texts, items)
         else:
-            lean = way == "2-lean"
+            lean = way in ("2-lean", "6-lean-warm", "7-lean-warmer")
             audios = qs.read_pieces(texts, items, voice_db, lean=lean, ref=qs.sample_measure(name) if lean else None)
         for audio, (_, gap) in zip(audios, steps):
             parts.append(audio)
@@ -174,8 +201,14 @@ def main() -> None:
                 print(f"{way}: already there, not read again", flush=True)
             else:
                 torch.manual_seed(SEED)
+                qs.SAMPLING = {"temperature": WARMTH[way]} if way in WARMTH else {}
                 audio = read_way(way, page, items, voice_db, args.voice)
+                qs.SAMPLING = {}
                 sf.write(file, audio, qs.RATE)
+            if way in ("2-lean",) + tuple(WARMTH):
+                done = os.path.join(args.out, way + "-finished.wav")
+                if not os.path.exists(done):
+                    sf.write(done, finished(audio, qs.RATE), qs.RATE)
             lines.append(summary(way, text, audio, qs.RATE))
             print(lines[-1], flush=True)
     with open(os.path.join(args.out, "summary.txt"), "w", encoding="utf-8") as fh:
