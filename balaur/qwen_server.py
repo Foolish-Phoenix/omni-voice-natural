@@ -83,6 +83,9 @@ FLOW_HISTORY = 8          # recent parts the judge compares against
 FLOW_MIN_HISTORY = 3      # the judge waits for this many
 FLOW_Z = 2.0              # a measure this many standard deviations off the recent ones is a swing
 FLOW_TAKES = 2
+# The first part of a page (no context yet) is always read FLOW_FIRST_TAKES times (the user, 2026-12-24): the take
+# nearest her sample's measures is kept, and all of them start the judge (its baseline: their average)
+FLOW_FIRST_TAKES = 2
 FLOW_FLOORS = {"pitch": 0.7, "spread": 0.5, "wpm": 12.0, "loud": 1.5}  # smallest spread counted (semitones, wpm, dB)
 FLOW_CONTEXT_GAP_S = 0.3  # silence between her sample and the context in the prompt
 FLOW_PAUSE_SPREAD = 2.0   # a pause longer than her recent mean + this many standard deviations is shortened
@@ -481,6 +484,21 @@ def deviation(m: dict, history) -> float:
     return off
 
 
+def distance(m: dict, ref: dict) -> float:
+    """How far a part's measures are from `ref`'s, each in units of its FLOW_FLOORS."""
+    return sum(abs(m[k] - ref[k]) / floor for k, floor in FLOW_FLOORS.items())
+
+
+sample_measures: dict = {}   # voice name -> her sample's measures
+
+
+def sample_measure(name: str) -> dict:
+    if name not in sample_measures:
+        audio, words = sample_of(name)
+        sample_measures[name] = measures(words, audio)
+    return sample_measures[name]
+
+
 def sample_of(name: str) -> tuple:
     """(her sample at RATE, its words), loaded once."""
     if name not in samples:
@@ -520,18 +538,25 @@ def read_flow(text: str, name: str) -> np.ndarray:
     parts = []
     for chunk in flow_units(said(text)):
         prompt = flow_prompt(name, items, flow.tail)
-        best = None
-        for take in range(FLOW_TAKES):
+        first = flow.tail is None and not flow.history
+        takes = []
+        for take in range(FLOW_FIRST_TAKES if first else FLOW_TAKES):
             wavs, rate = state["model"].generate_voice_clone(text=[chunk], language=LANGUAGE, voice_clone_prompt=prompt)
             audio = fade_into_pauses(soft_edges(np.asarray(wavs[0], dtype=np.float32).squeeze(), rate), rate)
             m = measures(chunk, audio, rate)
             off = lean_fault(chunk, audio, voice_db, rate) + deviation(m, flow.history)
-            if best is None or off < best[0]:
-                best = (off, audio, m)
-            if off == 0:
+            takes.append((off, audio, m))
+            if off == 0 and not first:
                 break
-            log.info("Flow: %r read again (%.1f off)", chunk[:24], off)
-        _, audio, m = best
+            if not first:
+                log.info("Flow: %r read again (%.1f off)", chunk[:24], off)
+        if first:
+            # a broken take always loses; else the one nearest her sample; both start the judge
+            ref = sample_measure(name)
+            _, audio, m = min(takes, key=lambda t: (t[0] > 0, t[0], distance(t[2], ref)))
+            flow.history.extend(t[2] for t in takes if t[2] is not m)
+        else:
+            _, audio, m = min(takes, key=lambda t: t[0])
         recent = np.array(flow.pauses)
         longest = LEAN_MAX_PAUSE_S if len(recent) < 10 else float(np.clip(
             recent.mean() + FLOW_PAUSE_SPREAD * recent.std(), FLOW_MIN_PAUSE_CAP_S, LEAN_MAX_PAUSE_S))
@@ -612,6 +637,7 @@ def make_app():
             fh.write(text + "\n")
         voices.pop(voice_name, None)
         samples.pop(voice_name, None)
+        sample_measures.pop(voice_name, None)
         flows.pop(voice_name, None)
         log.info("Voice %s saved%s", voice_name, f" (read as {NARRATOR})" if voice_name in STAND_IN else "")
         return {"name": voice_name}
