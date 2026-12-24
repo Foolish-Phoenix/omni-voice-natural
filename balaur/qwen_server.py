@@ -388,6 +388,17 @@ def bank_voices(bank_dir: str = BANK_DIR) -> list:
     return found
 
 
+def bank_speaker(bank_dir: str = BANK_DIR) -> str:
+    """The saved voice whose identity every bank voice keeps ("speaker" in voicebank.json: velvet doing the voices -
+    the bank's clips give each character's manner, her speaker embedding who is speaking); "" for a bank of readers."""
+    try:
+        with open(os.path.join(bank_dir, "voicebank.json"), encoding="utf-8") as fh:
+            speaker = json.load(fh).get("speaker", "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    return speaker if isinstance(speaker, str) and VOICE_NAME.match(speaker) else ""
+
+
 def voice_files(name: str) -> tuple:
     """(clip, its words, extra clips) of a voice, or None: a saved voice, or a bank reader (bank-<id>)."""
     if name.startswith(BANK_PREFIX) and BANK_ID.match(name[len(BANK_PREFIX):]):
@@ -457,6 +468,10 @@ def voice(name: str):
                                                                  for m in more])
         items[0].ref_spk_embedding = embeddings.mean(dim=0)
         log.info("Voice %s: speaker embedding averaged over %d clips", name, len(extra) + 1)
+    speaker = bank_speaker() if name.startswith(BANK_PREFIX) else ""
+    if speaker and speaker != name and voice(speaker) is not None:
+        items[0].ref_spk_embedding = voice(speaker)[0][0].ref_spk_embedding.to(items[0].ref_spk_embedding)
+        log.info("Voice %s: read as %s doing the voice", name, speaker)
     audio, rate = sf.read(clip, dtype="float32")
     voices[name] = (items, loudness(audio if audio.ndim == 1 else audio.mean(axis=1), rate))
     return voices[name]
@@ -808,7 +823,7 @@ def make_app():
 
     @api.get("/voicebank")
     def voicebank():
-        return {"voices": bank_voices()}
+        return {"voices": bank_voices(), "speaker": bank_speaker()}
 
     @api.post("/voices")
     async def add_voice(voice_name: str = Form(...), voice_file: UploadFile = File(...), ref_text: str = Form("")):

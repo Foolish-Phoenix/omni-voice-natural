@@ -255,3 +255,12 @@ def test_a_crackle_in_a_pause_is_hushed_but_a_breath_is_kept():
     out = qs.quiet_clicks(audio)
     assert np.abs(out[2400:2400 + len(crackle)]).max() < 0.005
     assert np.allclose(out[12500:15500], audio[12500:15500])
+
+
+def test_a_bank_of_velvet_doing_the_voices_names_her_as_its_speaker(tmp_path):
+    (tmp_path / "voicebank.json").write_text('{"speaker": "velvet", "voices": []}')
+    assert qs.bank_speaker(str(tmp_path)) == "velvet"
+    (tmp_path / "voicebank.json").write_text('{"speaker": "../etc", "voices": []}')
+    assert qs.bank_speaker(str(tmp_path)) == ""
+    (tmp_path / "voicebank.json").write_text('{"voices": []}')
+    assert qs.bank_speaker(str(tmp_path)) == ""
