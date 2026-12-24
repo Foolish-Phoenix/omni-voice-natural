@@ -29,6 +29,8 @@ import os
 import re
 import tempfile
 import threading
+import time
+from collections import deque
 
 import numpy as np
 
@@ -59,7 +61,7 @@ SHOUT_DB = 6.0            # louder than the voice's sample by this much: shouted
 PIECE_GAP_S = 0.12        # between a quote and its narration
 SENTENCE_GAP_S = 0.3      # between two parts of a split piece
 MAX_INPUT_CHARS = 3000
-# How a request is read. "lean" (default, 2026-12-23): like the test passages the user liked - each request in one go
+# How a request is read ("flow": see FLOW_SENTENCES). "lean" (default, 2026-12-23): like the test passages the user liked - each request in one go
 # (only past LEAN_MAX_CHARS split at sentence ends), quotes left in their paragraph, one take unless it is plainly broken,
 # only overlong pauses shortened. "pieces": the earlier way (quotes apart, sentences split, three takes, pauses capped).
 MODE = os.environ.get("QWEN_MODE", "lean").strip().lower()
@@ -71,6 +73,22 @@ LEAN_MAX_GAP_S = 2.0      # a silence this long inside a reading: a stall
 LEAN_MAX_PAUSE_S = 1.2    # only pauses longer than this are shortened
 EDGE_END_S = 0.15         # silence kept after the last word, so she ends the way she ends
 EDGE_FADE_IN_S, EDGE_FADE_OUT_S = 0.01, 0.03
+# "flow" (the user's idea, 2026-12-23): two sentences at a time, each read with her sample plus the two sentences just
+# read as context (so she carries on in the same tone instead of starting fresh); a running judge keeps each part's
+# pitch, spread, pace and loudness within FLOW_Z standard deviations of the recent ones (a part outside is read again);
+# pauses longer than her own recent ones are shortened. Her sample stays the anchor (its voice, always in the prompt).
+FLOW_SENTENCES = 2        # sentences read at a time
+FLOW_MAX_CHARS = 400      # ...at most
+FLOW_HISTORY = 8          # recent parts the judge compares against
+FLOW_MIN_HISTORY = 3      # the judge waits for this many
+FLOW_Z = 2.0              # a measure this many standard deviations off the recent ones is a swing
+FLOW_TAKES = 2
+FLOW_FLOORS = {"pitch": 0.7, "spread": 0.5, "wpm": 12.0, "loud": 1.5}  # smallest spread counted (semitones, wpm, dB)
+FLOW_CONTEXT_GAP_S = 0.3  # silence between her sample and the context in the prompt
+FLOW_PAUSE_SPREAD = 2.0   # a pause longer than her recent mean + this many standard deviations is shortened
+FLOW_MIN_PAUSE_CAP_S = 0.5
+FLOW_GAP_S = (0.3, 0.6)   # the gap between two parts: her recent sentence pauses, within these bounds
+FLOW_RESET_S = 600        # a request this long after the last one starts afresh (another chapter or book)
 # Every phrase that ends in a pause (and the reading's end) fades lightly over its last moment, so a word never ends
 # abruptly ("teeth." at 0:18 of the comparison - the user, 2026-12-23)
 PAUSE_FADE_S = 0.07       # how long the fade into a pause takes
@@ -408,7 +426,130 @@ def said(text: str) -> str:
     return CLOSE_NEAR.sub(lambda m: "CLOHSS" if m.group(0).isupper() else m.group(0)[0] + "lohss", text)
 
 
+class Flow:
+    """What the flow reader remembers of one voice between requests: the last part read (context for the next), the
+    judge's recent measures and her recent pauses."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self) -> None:
+        self.tail = None            # (audio, text) of the last part read
+        self.before = None          # the tail before the last request (a repeated request reads from there)
+        self.last_text = None
+        self.history = deque(maxlen=FLOW_HISTORY)
+        self.pauses = deque(maxlen=60)
+        self.when = 0.0
+
+
+flows: dict = {}             # voice name -> Flow
+samples: dict = {}           # voice name -> (sample audio at RATE, its words)
+
+
+def flow_units(text: str) -> list:
+    """A request's text in parts of FLOW_SENTENCES sentences (FLOW_MAX_CHARS at most)."""
+    parts, current, count = [], "", 0
+    for sentence in SENTENCE_END.split(" ".join(text.split())):
+        if not sentence:
+            continue
+        if current and (count >= FLOW_SENTENCES or len(current) + 1 + len(sentence) > FLOW_MAX_CHARS):
+            parts.append(current)
+            current, count = "", 0
+        current = f"{current} {sentence}".strip()
+        count += 1
+    return parts + ([current] if current else [])
+
+
+def measures(text: str, audio: np.ndarray, rate: int = RATE) -> dict:
+    """A part's median pitch and spread (semitones), pace (wpm) and loudness (dB)."""
+    f0 = phrase_end.pitch(audio / (np.abs(audio).max() + 1e-9), rate)
+    st = 12 * np.log2(f0[np.isfinite(f0)] / 100.0)
+    seconds = max(len(audio) / rate, 1e-6)
+    return {"pitch": float(np.median(st)) if len(st) else 0.0, "spread": float(np.std(st)) if len(st) else 0.0,
+            "wpm": len(WORD.findall(text)) / seconds * 60, "loud": loudness(audio, rate)}
+
+
+def deviation(m: dict, history) -> float:
+    """How far past FLOW_Z standard deviations a part's measures are from the recent ones (0: within)."""
+    if len(history) < FLOW_MIN_HISTORY:
+        return 0.0
+    off = 0.0
+    for key, floor in FLOW_FLOORS.items():
+        values = np.array([h[key] for h in history])
+        z = abs(m[key] - values.mean()) / max(values.std(), floor)
+        off += max(0.0, z - FLOW_Z)
+    return off
+
+
+def sample_of(name: str) -> tuple:
+    """(her sample at RATE, its words), loaded once."""
+    if name not in samples:
+        import soundfile as sf
+
+        clip, words, _ = voice_files(name)
+        audio, rate = sf.read(clip, dtype="float32")
+        audio = audio if audio.ndim == 1 else audio.mean(axis=1)
+        if rate != RATE:
+            audio = np.interp(np.arange(0, len(audio), rate / RATE), np.arange(len(audio)), audio).astype(np.float32)
+        samples[name] = (audio, words)
+    return samples[name]
+
+
+def flow_prompt(name: str, items: list, tail) -> list:
+    """Her prompt with the last part read added as context (her sample first, its voice kept); hers alone at first."""
+    if tail is None:
+        return items
+    sample, words = sample_of(name)
+    audio, text = tail
+    ref = np.concatenate([sample, np.zeros(int(RATE * FLOW_CONTEXT_GAP_S), dtype=np.float32), audio])
+    prompt = state["model"].create_voice_clone_prompt(ref_audio=(ref, RATE), ref_text=f"{words} {text}")
+    prompt[0].ref_spk_embedding = items[0].ref_spk_embedding
+    return prompt
+
+
+def read_flow(text: str, name: str) -> np.ndarray:
+    """A request read the flow way (see FLOW_SENTENCES); remembers where it got to for the next request."""
+    items, voice_db = voice(name)
+    flow = flows.setdefault(name, Flow())
+    now = time.time()
+    if now - flow.when > FLOW_RESET_S:
+        flow.reset()
+    if text == flow.last_text:      # the server asks again (a word was missing): read from the same place
+        flow.tail = flow.before
+    flow.before, flow.last_text = flow.tail, text
+    parts = []
+    for chunk in flow_units(said(text)):
+        prompt = flow_prompt(name, items, flow.tail)
+        best = None
+        for take in range(FLOW_TAKES):
+            wavs, rate = state["model"].generate_voice_clone(text=[chunk], language=LANGUAGE, voice_clone_prompt=prompt)
+            audio = fade_into_pauses(soft_edges(np.asarray(wavs[0], dtype=np.float32).squeeze(), rate), rate)
+            m = measures(chunk, audio, rate)
+            off = lean_fault(chunk, audio, voice_db, rate) + deviation(m, flow.history)
+            if best is None or off < best[0]:
+                best = (off, audio, m)
+            if off == 0:
+                break
+            log.info("Flow: %r read again (%.1f off)", chunk[:24], off)
+        _, audio, m = best
+        recent = np.array(flow.pauses)
+        longest = LEAN_MAX_PAUSE_S if len(recent) < 10 else float(np.clip(
+            recent.mean() + FLOW_PAUSE_SPREAD * recent.std(), FLOW_MIN_PAUSE_CAP_S, LEAN_MAX_PAUSE_S))
+        audio = cap_pauses(audio, longest=longest)
+        flow.pauses.extend((e - s) * HOP_S for s, e in phrase_end.pauses(audio / (np.abs(audio).max() + 1e-9), RATE))
+        flow.history.append(m)
+        flow.tail = (audio, chunk)
+        if parts:
+            gap = float(np.clip(np.median(recent), *FLOW_GAP_S)) if len(recent) else FLOW_GAP_S[0]
+            parts.append(np.zeros(int(RATE * gap), dtype=np.float32))
+        parts.append(audio)
+    flow.when = time.time()
+    return np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
+
+
 def read(text: str, name: str) -> np.ndarray:
+    if MODE == "flow":
+        return read_flow(text, name)
     items, voice_db = voice(name)
     lean = MODE != "pieces"
     plan = lean_units(said(text)) if lean else units(said(text))
@@ -470,6 +611,8 @@ def make_app():
         with open(os.path.join(folder, "voice.txt"), "w", encoding="utf-8") as fh:
             fh.write(text + "\n")
         voices.pop(voice_name, None)
+        samples.pop(voice_name, None)
+        flows.pop(voice_name, None)
         log.info("Voice %s saved%s", voice_name, f" (read as {NARRATOR})" if voice_name in STAND_IN else "")
         return {"name": voice_name}
 

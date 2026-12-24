@@ -140,3 +140,50 @@ def test_a_word_before_a_pause_trails_off_instead_of_stopping():
     assert level(out, 0.5, 0.8) == level(audio, 0.5, 0.8)           # the phrase itself is untouched
     assert level(out, 0.985, 1.0) < 0.5 * level(audio, 0.985, 1.0)  # its last moment eases down
     assert level(out, 2.0, 2.3) == level(audio, 2.0, 2.3)
+
+
+def test_flow_parts_are_two_sentences():
+    assert qs.flow_units("One. Two? Three! Four. Five.") == ["One. Two?", "Three! Four.", "Five."]
+
+
+def test_flow_judge_flags_a_swing_only_against_enough_history():
+    calm = {"pitch": 10.0, "spread": 2.0, "wpm": 165.0, "loud": -20.0}
+    history = [dict(calm, pitch=10.0 + d) for d in (-0.2, 0.0, 0.2, 0.1)]
+    assert qs.deviation(calm, history[:2]) == 0.0                  # too little history yet
+    assert qs.deviation(calm, history) == 0.0
+    assert qs.deviation(dict(calm, pitch=14.0), history) > 0       # four semitones up: a swing
+    assert qs.deviation(dict(calm, wpm=230.0), history) > 0        # rushed
+
+
+def test_flow_reads_each_part_with_the_last_one_as_context():
+    rate = qs.RATE
+    prompts, texts = [], []
+
+    class Item:
+        ref_spk_embedding = "her"
+
+    class Fake:
+        def create_voice_clone_prompt(self, ref_audio, ref_text):
+            prompts.append(ref_text)
+            return [Item()]
+
+        def generate_voice_clone(self, text, language, voice_clone_prompt):
+            texts.append(text[0])
+            t = np.arange(int(rate * 0.4 * len(text[0].split()))) / rate
+            return [(0.3 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)], rate
+
+    qs.state["model"] = Fake()
+    qs.voices["test-voice"] = ([Item()], qs.loudness(np.full(rate, 0.3)))
+    qs.samples["test-voice"] = (np.zeros(rate, dtype=np.float32), "Her sample words.")
+    qs.flows.pop("test-voice", None)
+    out = qs.read_flow("She walked down the road. It was late. The house was dark. She went in.", "test-voice")
+    assert texts == ["She walked down the road. It was late.", "The house was dark. She went in."]
+    assert prompts == ["Her sample words. She walked down the road. It was late."]   # the second part's context
+    assert len(out) > 0
+    # the server asking for the same paragraph again reads it from the same place, not after itself
+    texts.clear(), prompts.clear()
+    qs.read_flow("She walked down the road. It was late. The house was dark. She went in.", "test-voice")
+    assert texts[0] == "She walked down the road. It was late." and prompts[0] == "Her sample words. She walked down the road. It was late."
+    for d in (qs.voices, qs.samples, qs.flows):
+        d.pop("test-voice", None)
+    qs.state["model"] = None

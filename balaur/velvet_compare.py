@@ -14,6 +14,10 @@ is cut up:
                      all, like the passages of the day before; a second take only for a plainly broken one, only
                      pauses over LEAN_MAX_PAUSE_S shortened, her endings kept
   3-quotes.wav       each paragraph with only its quotes apart (short tags kept with them), one take, nothing cut
+  4-flow.wav         the flow reader (QWEN_MODE=flow): two sentences at a time, each with the two before it as context,
+                     a running judge against swings in pitch, pace and loudness, pauses kept to her own recent ones
+
+A way whose file is already there is not read again (delete the file to have it read anew); the summary covers all.
   summary.txt        length, pace, the longest pause and the phrase-end fall of each
 
 Paragraphs are joined with PARAGRAPH_S of silence, as the server does. The server's own trims (Whisper's word times)
@@ -49,7 +53,7 @@ shutters, and somewhere down the lane a dog barked twice and then went quiet.
 cold gets in everywhere.\u201d"""
 PARAGRAPH_S = 0.5   # the server's pause between paragraphs (BOOK_PARAGRAPH_PAUSE_S)
 SEED = 2468
-WAYS = ("1-now", "2-lean", "3-quotes")
+WAYS = ("1-now", "2-lean", "3-quotes", "4-flow")
 
 
 # A line that ends a paragraph in text copied from a PDF (no blank lines, lines broken at the page width): it ends a
@@ -98,8 +102,15 @@ def once(texts: list, items: list) -> list:
     return [listening.trim(np.asarray(w, dtype=np.float32).squeeze(), rate) for w in wavs]
 
 
-def read_way(way: str, page: list, items: list, voice_db: float) -> np.ndarray:
+def read_way(way: str, page: list, items: list, voice_db: float, name: str = qs.NARRATOR) -> np.ndarray:
     parts = []
+    if way == "4-flow":
+        qs.flows.pop(name, None)    # the page from its start
+        for n, paragraph in enumerate(page):
+            parts.append(qs.read_flow(paragraph, name))
+            if n + 1 < len(page):
+                parts.append(np.zeros(int(qs.RATE * PARAGRAPH_S), dtype=np.float32))
+        return np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)
     for n, paragraph in enumerate(page):
         steps = plan(way, qs.said(paragraph))
         texts = [t for t, _ in steps]
@@ -153,9 +164,14 @@ def main() -> None:
     lines = []
     with torch.inference_mode():
         for way in WAYS:
-            torch.manual_seed(SEED)
-            audio = read_way(way, page, items, voice_db)
-            sf.write(os.path.join(args.out, way + ".wav"), audio, qs.RATE)
+            file = os.path.join(args.out, way + ".wav")
+            if os.path.exists(file):
+                audio, _ = sf.read(file, dtype="float32")
+                print(f"{way}: already there, not read again", flush=True)
+            else:
+                torch.manual_seed(SEED)
+                audio = read_way(way, page, items, voice_db, args.voice)
+                sf.write(file, audio, qs.RATE)
             lines.append(summary(way, text, audio, qs.RATE))
             print(lines[-1], flush=True)
     with open(os.path.join(args.out, "summary.txt"), "w", encoding="utf-8") as fh:
