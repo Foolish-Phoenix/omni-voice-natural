@@ -17,6 +17,9 @@ is cut up:
   4-flow.wav         the flow reader (QWEN_MODE=flow): two sentences at a time, each with the two before it as context,
                      a running judge against swings in pitch, pace and loudness, pauses kept to her own recent ones
 
+  5-flow-altered.wav as flow, but the first two sentences read twice: the take nearest her sample kept, both
+                     starting the judge (QWEN_MODE=flow-altered)
+
 A way whose file is already there is not read again (delete the file to have it read anew); the summary covers all.
   summary.txt        length, pace, the longest pause and the phrase-end fall of each
 
@@ -53,7 +56,7 @@ shutters, and somewhere down the lane a dog barked twice and then went quiet.
 cold gets in everywhere.\u201d"""
 PARAGRAPH_S = 0.5   # the server's pause between paragraphs (BOOK_PARAGRAPH_PAUSE_S)
 SEED = 2468
-WAYS = ("1-now", "2-lean", "3-quotes", "4-flow")
+WAYS = ("1-now", "2-lean", "3-quotes", "4-flow", "5-flow-altered")
 
 
 # A line that ends a paragraph in text copied from a PDF (no blank lines, lines broken at the page width): it ends a
@@ -104,10 +107,10 @@ def once(texts: list, items: list) -> list:
 
 def read_way(way: str, page: list, items: list, voice_db: float, name: str = qs.NARRATOR) -> np.ndarray:
     parts = []
-    if way == "4-flow":
+    if way in ("4-flow", "5-flow-altered"):
         qs.flows.pop(name, None)    # the page from its start
         for n, paragraph in enumerate(page):
-            parts.append(qs.read_flow(paragraph, name))
+            parts.append(qs.read_flow(paragraph, name, altered=way == "5-flow-altered"))
             if n + 1 < len(page):
                 parts.append(np.zeros(int(qs.RATE * PARAGRAPH_S), dtype=np.float32))
         return np.concatenate(parts) if parts else np.zeros(0, dtype=np.float32)

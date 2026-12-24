@@ -61,7 +61,7 @@ SHOUT_DB = 6.0            # louder than the voice's sample by this much: shouted
 PIECE_GAP_S = 0.12        # between a quote and its narration
 SENTENCE_GAP_S = 0.3      # between two parts of a split piece
 MAX_INPUT_CHARS = 3000
-# How a request is read ("flow": see FLOW_SENTENCES). "lean" (default, 2026-12-23): like the test passages the user liked - each request in one go
+# How a request is read ("flow" and "flow-altered": see FLOW_SENTENCES). "lean" (default, 2026-12-23): like the test passages the user liked - each request in one go
 # (only past LEAN_MAX_CHARS split at sentence ends), quotes left in their paragraph, one take unless it is plainly broken,
 # only overlong pauses shortened. "pieces": the earlier way (quotes apart, sentences split, three takes, pauses capped).
 MODE = os.environ.get("QWEN_MODE", "lean").strip().lower()
@@ -83,8 +83,9 @@ FLOW_HISTORY = 8          # recent parts the judge compares against
 FLOW_MIN_HISTORY = 3      # the judge waits for this many
 FLOW_Z = 2.0              # a measure this many standard deviations off the recent ones is a swing
 FLOW_TAKES = 2
-# The first part of a page (no context yet) is always read FLOW_FIRST_TAKES times (the user, 2026-12-24): the take
-# nearest her sample's measures is kept, and all of them start the judge (its baseline: their average)
+# "flow-altered" (the user, 2026-12-24): as flow, but the first part of a page (no context yet) is always read
+# FLOW_FIRST_TAKES times: the take nearest her sample's measures is kept, and all of them start the judge (its
+# baseline: their average)
 FLOW_FIRST_TAKES = 2
 FLOW_FLOORS = {"pitch": 0.7, "spread": 0.5, "wpm": 12.0, "loud": 1.5}  # smallest spread counted (semitones, wpm, dB)
 FLOW_CONTEXT_GAP_S = 0.3  # silence between her sample and the context in the prompt
@@ -525,8 +526,9 @@ def flow_prompt(name: str, items: list, tail) -> list:
     return prompt
 
 
-def read_flow(text: str, name: str) -> np.ndarray:
-    """A request read the flow way (see FLOW_SENTENCES); remembers where it got to for the next request."""
+def read_flow(text: str, name: str, altered: bool = False) -> np.ndarray:
+    """A request read the flow way (see FLOW_SENTENCES); remembers where it got to for the next request. `altered`:
+    flow-altered (the first part read FLOW_FIRST_TAKES times)."""
     items, voice_db = voice(name)
     flow = flows.setdefault(name, Flow())
     now = time.time()
@@ -538,7 +540,7 @@ def read_flow(text: str, name: str) -> np.ndarray:
     parts = []
     for chunk in flow_units(said(text)):
         prompt = flow_prompt(name, items, flow.tail)
-        first = flow.tail is None and not flow.history
+        first = altered and flow.tail is None and not flow.history
         takes = []
         for take in range(FLOW_FIRST_TAKES if first else FLOW_TAKES):
             wavs, rate = state["model"].generate_voice_clone(text=[chunk], language=LANGUAGE, voice_clone_prompt=prompt)
@@ -573,8 +575,8 @@ def read_flow(text: str, name: str) -> np.ndarray:
 
 
 def read(text: str, name: str) -> np.ndarray:
-    if MODE == "flow":
-        return read_flow(text, name)
+    if MODE in ("flow", "flow-altered"):
+        return read_flow(text, name, altered=MODE == "flow-altered")
     items, voice_db = voice(name)
     lean = MODE != "pieces"
     plan = lean_units(said(text)) if lean else units(said(text))

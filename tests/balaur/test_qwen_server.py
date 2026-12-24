@@ -177,9 +177,14 @@ def test_flow_reads_each_part_with_the_last_one_as_context():
     qs.samples["test-voice"] = (np.zeros(rate, dtype=np.float32), "Her sample words.")
     qs.flows.pop("test-voice", None)
     out = qs.read_flow("She walked down the road. It was late. The house was dark. She went in.", "test-voice")
-    # the first part read twice (no context yet), the second once
+    # plain flow: each part read once
+    assert texts == ["She walked down the road. It was late.", "The house was dark. She went in."]
+    # flow-altered: the first part read twice (no context yet), the second once; both first takes start the judge
+    texts.clear(), prompts.clear()
+    qs.flows.pop("test-voice", None)
+    qs.read_flow("She walked down the road. It was late. The house was dark. She went in.", "test-voice", altered=True)
     assert texts == ["She walked down the road. It was late."] * 2 + ["The house was dark. She went in."]
-    assert len(qs.flows["test-voice"].history) == 3                # both first takes and the second part
+    assert len(qs.flows["test-voice"].history) == 3
     assert prompts == ["Her sample words. She walked down the road. It was late."]   # the second part's context
     assert len(out) > 0
     # the server asking for the same paragraph again reads it from the same place, not after itself
