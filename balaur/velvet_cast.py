@@ -4,12 +4,15 @@ own designed voice.
 
     python -m balaur.velvet_cast --voice /voice --out /work/velvet-cast
 
+Lines run about 15-20 s (a sample wants about 15 s, like lantern-2).
+
 1. Qwen's VoiceDesign reads a line in character for each CHARACTERS entry (takes/<id>-<take>.wav). Round 1 (takes
    1-2) performed them; the user found most of those cartoonish or flat, so round 2 (takes 3-5, for the characters
    in REDO) only hints at the character, with natural inflection.
 2. Qwen's Base reads a test line from each take with velvet's speaker embedding in place of the take's own:
    takes/<id>-<take>-as-velvet.wav, velvet doing that voice.
-3. characters.json lists every character for the pick stage. voicebank.json, the server's cast, lists only the
+3. The takes the user kept from round 1 (LONG) are read again in the long line, in the same voice: <id>-<take>-long.
+4. characters.json lists every character for the pick stage. voicebank.json, the server's cast, lists only the
    voices the user picked (-Stage velvet-cast-pick -Name m22-1, with -Own for the designed voice itself), with
    "speaker": "velvet" so the reader keeps her identity for every voice not marked "own". A character with no pick is
    read by velvet as narrator.
@@ -42,51 +45,64 @@ HINTING = (
 ROUNDS = ((PERFORMING, (1, 2)), (HINTING, (3, 4, 5)))
 # The cast's kinds of speaker: id (m/f + two digits, the bank's ids; from 21, apart from the readers' bank m01-f15 that
 # earlier books were cast from), gender, how the server's cast picker sees them, who they are, round 1's performance,
-# round 2's hint, and a line in character written for this (about 10-12 s)
+# round 2's hint, and a line in character written for this: about 55 words, 15-20 s (the user, 2026-12-24: a sample
+# wants about 15 s, like lantern-2; Qwen copies a manner best from 15-25 s - round 1's lines were 10-12 s)
 CHARACTERS = (
     ("m21", "male", "gruff older man, deep and slow", "a gruff, weathered older man",
      "lower and rougher, slower, with a gravelly edge and clipped words",
      "a little lower and slower, a touch of gravel",
      "Not sure this is the right conversation to be having, girl. Some of us have been on that wall for twenty "
-     "years, and I'll tell you this much: the quiet nights are the ones you watch."),
+     "years, and I'll tell you this much: the quiet nights are the ones you watch. The loud ones, you hear coming. "
+     "It's the quiet that gets good men killed. So keep your eyes open, and your mouth shut."),
     ("m22", "male", "young man, quick and confident, a little cocky", "a confident young man, quick and teasing",
      "a touch lower and brighter, quicker, easy and playful, a grin in the words",
      "a touch quicker, a grin in the words",
-     "Oh, come on, you can't be serious. I've climbed higher walls than that with one hand. Just keep watch, and "
-     "if anyone asks, you never saw me."),
+     "Oh, come on, you can't be serious. I've climbed higher walls than that with one hand, in the rain, with a "
+     "guard asleep at the top. Just keep watch, and if anyone asks, you never saw me. And if I'm not back by "
+     "midnight, well, tell them I died bravely. Or handsomely. Either works."),
     ("m23", "male", "cold noble man, measured and precise", "a cold, aristocratic man",
      "lower and cooler, measured and precise, every word placed, never raising his voice",
      "a little cooler and more measured",
      "You will find, my lady, that patience is rewarded in this court. Impatience, on the other hand, is "
-     "remembered. Do sit down."),
+     "remembered. I have watched cleverer people than you lose everything for want of a single quiet hour. So you "
+     "will wait, as everyone waits, and you will smile while you do it. Do sit down."),
     ("m24", "male", "big warm man, hearty and loud", "a big, warm-hearted man, loud and hearty",
      "lower and fuller, warm and booming, with a laugh close behind the words",
      "a little fuller and warmer, a laugh close by",
      "Ha! Look who finally decided to show up! Sit, sit, there's stew left, and I won't hear a word about it. You "
-     "look half starved."),
+     "look half starved, the pair of you. When did you last eat something that wasn't out of a saddlebag? Eat "
+     "first, talk later. Whatever trouble you've brought can wait for a full belly."),
     ("f21", "female", "young woman, bright and quick", "a bright, quick young woman",
      "a little higher and lighter, quicker, eager, words tumbling over each other",
      "a touch lighter and quicker",
-     "Wait, wait, you have to hear this! She actually said yes. I didn't think she would, I really didn't, but "
-     "she said yes!"),
+     "Wait, wait, you have to hear this! She actually said yes. I didn't think she would, I really didn't, not "
+     "after last time, but she looked right at him and said yes! Everyone just stopped. Even the musicians "
+     "stopped. I've never seen anything like it. Come on, hurry, you'll miss the whole thing!"),
     ("f22", "female", "stern older woman, dry and clipped", "a stern older woman with a dry wit",
      "lower and drier, clipped and unhurried, a raised eyebrow in every word",
      "a little drier and more clipped",
      "I have buried two husbands and a very ungrateful goat, young man. I assure you, nothing you say will "
-     "surprise me. Go on."),
+     "surprise me. I have heard every excuse there is, most of them twice, and a few of them from the goat. So "
+     "sit up straight, stop fidgeting, and tell me what you've done. Go on. I'm waiting."),
     ("f23", "female", "gentle woman, soft and kind", "a gentle, kind woman",
      "softer and a little lighter, warm and slow, soothing",
      "a little softer and warmer",
-     "Shh, it's all right. You're safe now. Nobody is going to hurt you here, I promise. Just rest a while, and "
-     "we'll talk in the morning."),
+     "Shh, it's all right. You're safe now. Nobody is going to hurt you here, I promise. The door is locked, the "
+     "fire is warm, and I'm not going anywhere. Just rest a while, and shut your eyes if you can. Whatever "
+     "happened out there can wait until morning, and we'll talk then. Sleep now."),
     ("f24", "female", "sharp young woman, sarcastic", "a sharp-tongued, sarcastic young woman",
      "a touch higher, crisp and quick, dry and amused, with an edge",
      "a little crisper, with dry amusement",
      "Oh, wonderful. Another plan that ends with us running. Truly, I don't know what we'd do without your "
-     "genius. Lead the way."),
+     "genius. Last time it was the bridge, the time before that the swamp, and I still can't get the smell out "
+     "of my boots. But please, lead the way. I'm sure this one will be different."),
 )
 # Round 2 is for the characters none of whose round-1 takes the user kept (2026-12-24: m22-1, m23-2, m24-1 kept)
 REDO = ("m21", "f21", "f22", "f23", "f24")
+# The takes the user kept from round 1 (2026-12-24), only 6-9 s: read again by Qwen's Base from that take in its
+# long line, the same voice - its own designed voice (True, picked with -Own) or velvet doing it (False):
+# takes/<id>-<take>-long.wav
+LONG = {"m22": (1, False), "m23": (2, True), "m24": (1, True)}
 # What velvet reads in each character's manner for the as-velvet check (written for this)
 TEST_LINE = ("I told you before, and I'll tell you again. Whatever is out there in the dark, it isn't waiting for "
              "us to be ready.")
@@ -99,6 +115,15 @@ def takes_for(cid: str) -> list:
 
 def direction(text: str, who: str, performance: str, hint: str) -> str:
     return text.format(who=who, how=performance if text is PERFORMING else hint)
+
+
+def words_of(stem: str, fallback: str) -> str:
+    """The words a take says (its .txt, written when it was made), else `fallback`."""
+    try:
+        with open(stem + ".txt", encoding="utf-8") as fh:
+            return fh.read().strip() or fallback
+    except OSError:
+        return fallback
 
 
 def characters_file(chars=CHARACTERS) -> dict:
@@ -150,7 +175,7 @@ def main() -> None:
                 for take in takes:
                     stem = os.path.join(takes_dir, f"{cid}-{take}")
                     if not os.path.exists(stem + "-as-velvet.wav"):
-                        prompt = model.create_voice_clone_prompt(ref_audio=stem + ".wav", ref_text=line)
+                        prompt = model.create_voice_clone_prompt(ref_audio=stem + ".wav", ref_text=words_of(stem, line))
                         prompt[0].ref_spk_embedding = her.to(prompt[0].ref_spk_embedding)
                         torch.manual_seed(SEED + n)
                         wavs, rate = model.generate_voice_clone(text=TEST_LINE, language=LANGUAGE,
@@ -162,6 +187,27 @@ def main() -> None:
                     alike = likeness(her.float().cpu().numpy(), other[0].ref_spk_embedding.float().cpu().numpy())
                     lines.append(f"{cid}-{take} ({describe}): likeness to velvet {alike:.2f}")
                     print(lines[-1], flush=True)
+        for n, (cid, _, _, _, _, _, line) in enumerate(CHARACTERS):
+            if cid not in LONG:
+                continue
+            take, own = LONG[cid]
+            stem = os.path.join(takes_dir, f"{cid}-{take}")
+            out = stem + "-long"
+            if os.path.exists(out + ".wav") or not os.path.exists(stem + ".wav"):
+                continue
+            prompt = model.create_voice_clone_prompt(ref_audio=stem + ".wav", ref_text=words_of(stem, line))
+            if not own:
+                prompt[0].ref_spk_embedding = her.to(prompt[0].ref_spk_embedding)
+            for retry in range(RETRIES):
+                torch.manual_seed(SEED + n + 1000 * retry)
+                wavs, rate = model.generate_voice_clone(text=line, language=LANGUAGE, voice_clone_prompt=prompt)
+                audio = listening.trim(np.asarray(wavs[0], dtype=np.float32).squeeze(), rate)
+                if len(line.split()) / (len(audio) / rate) * 60 >= MIN_WPM:
+                    break
+            sf.write(out + ".wav", audio, rate)
+            with open(out + ".txt", "w", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+            print(f"{cid}-{take}-long read ({len(audio) / rate:.1f} s)", flush=True)
     with open(os.path.join(args.out, "characters.json"), "w", encoding="utf-8") as fh:
         json.dump(characters_file(), fh, indent=2)
     bank = os.path.join(args.out, "voicebank.json")

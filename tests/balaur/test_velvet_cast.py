@@ -19,3 +19,15 @@ def test_only_the_characters_not_kept_get_round_two_with_a_hint_instead_of_a_per
     assert [t for _, t in rounds] == [(1, 2), (3, 4, 5)]
     hint = vc.direction(rounds[1][0], "a bright, quick young woman", "eager, words tumbling", "a touch lighter")
     assert "a touch lighter" in hint and "eager" not in hint and "never acted" in hint
+
+
+def test_every_line_runs_about_fifteen_to_twenty_seconds_and_the_kept_takes_get_long_versions():
+    for c in vc.CHARACTERS:
+        assert 45 <= len(c[6].split()) <= 65
+    assert vc.LONG == {"m22": (1, False), "m23": (2, True), "m24": (1, True)}
+
+
+def test_a_take_says_the_words_it_was_made_with(tmp_path):
+    (tmp_path / "m22-1.txt").write_text("Short old line.\n")
+    assert vc.words_of(str(tmp_path / "m22-1"), "the long line") == "Short old line."
+    assert vc.words_of(str(tmp_path / "f21-3"), "the long line") == "the long line"
