@@ -3,7 +3,8 @@ chapters sound much worse than the passages she read in one go the day before).
 
     python -m balaur.velvet_compare --text /work/compare-page.txt --out /work/velvet-compare
 
-The page is a text file the user pastes from a book (paragraphs apart by a blank line; never committed). The voice is
+The page is a text file the user pastes from a book (paragraphs apart by a blank line; never committed); without one,
+DEFAULT_PAGE (written for this) is read. The voice is
 the reader's own (/data/voices/velvet with its extra/ clips, /data/say.json), so each way differs only in how the text
 is cut up:
 
@@ -28,6 +29,23 @@ from balaur import listening, phrase_end
 from balaur import qwen_server as qs
 from balaur.narrator import pieces
 
+# Read when the user has pasted no page (written for this, no one else's text): narration, dialogue with tags, a list,
+# a trailing-off, a question, and the words she said wrong (Agatha, close)
+DEFAULT_PAGE = """Agatha found the letter on the kitchen table, tucked beneath a jar of honey, two apples, and a candle that had
+burned down to nothing. She read it once, slowly, and then again.
+
+\u201cYou\u2019re up early,\u201d Marcus said from the doorway. He was still in his coat, and snow had gathered on his
+shoulders. \u201cCouldn\u2019t sleep either?\u201d
+
+She didn\u2019t answer at first. She folded the letter along its creases and held it close to her chest. \u201cIt\u2019s
+from my sister,\u201d she said at last. \u201cShe\u2019s coming home. After all this time\u2026 she\u2019s finally
+coming home.\u201d
+
+Marcus crossed the room and sat beside her. For a long moment neither of them spoke. Outside, the wind pushed against the
+shutters, and somewhere down the lane a dog barked twice and then went quiet.
+
+\u201cThen we\u2019d better get the house ready,\u201d he said, and smiled. \u201cClose the door behind you, would you? The
+cold gets in everywhere.\u201d"""
 PARAGRAPH_S = 0.5   # the server's pause between paragraphs (BOOK_PARAGRAPH_PAUSE_S)
 SEED = 2468
 WAYS = ("1-now", "2-lean", "3-quotes")
@@ -92,11 +110,15 @@ def main() -> None:
     ap.add_argument("--out", default="/work/velvet-compare")
     ap.add_argument("--voice", default=qs.NARRATOR)
     args = ap.parse_args()
-    with open(args.text, encoding="utf-8-sig") as fh:
-        text = fh.read()
+    try:
+        with open(args.text, encoding="utf-8-sig") as fh:
+            text = fh.read()
+    except OSError:
+        text = ""
+    if not text.strip():
+        print(f"{args.text} is empty - reading the built-in page", flush=True)
+        text = DEFAULT_PAGE
     page = paragraphs(text)
-    if not page:
-        raise SystemExit(f"{args.text} is empty - paste a page of the book into it")
     os.makedirs(args.out, exist_ok=True)
     qs.load_model()
     found = qs.voice(args.voice)

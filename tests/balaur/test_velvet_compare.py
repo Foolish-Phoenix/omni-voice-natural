@@ -36,3 +36,11 @@ def test_each_way_cuts_the_text_differently_and_reads_it():
     assert len(vc.plan("3-quotes", page[1])) == 2
     assert vc.plan("1-now", page[1]) == qs.units(page[1])
     qs.state["model"] = None
+
+
+def test_the_built_in_page_has_what_a_page_needs():
+    page = vc.paragraphs(vc.DEFAULT_PAGE)
+    assert len(page) == 5
+    text = " ".join(page)
+    assert "\u201c" in text and "\u2026" in text and "?" in text and "Agatha" in text and "Close the door" in text
+    assert "honey, two apples, and a candle" in text

@@ -312,7 +312,7 @@ try {
     $page = Join-Path $Dir 'compare-page.txt'
     if (-not (Test-Path $page) -or -not ([string](Get-Content $page -Raw)).Trim()) {
       Set-Content -Path $page -Value '' -Encoding UTF8
-      Stop-With "Paste a page of the book into $page (a blank line between paragraphs), save it, and run this again."
+      Write-Host "No page in $page - reading the built-in page instead (paste a book page there for a real one)." -ForegroundColor Yellow
     }
     $data = Join-Path (Split-Path $Dir -Parent) 'qwen-server'
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${data}:/data:ro" $QwenImage python -m balaur.velvet_compare --text /work/compare-page.txt --out /work/velvet-compare
