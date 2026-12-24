@@ -44,3 +44,16 @@ def test_the_built_in_page_has_what_a_page_needs():
     text = " ".join(page)
     assert "\u201c" in text and "\u2026" in text and "?" in text and "Agatha" in text and "Close the door" in text
     assert "honey, two apples, and a candle" in text
+
+
+def test_a_page_copied_from_a_pdf_is_split_into_its_paragraphs():
+    pdf = ("Tonight, they weren\u2019t armed. Still, I\nknew they were watchful. They were still armed to the teeth.\n"
+           "As was I.\nHidden beneath the cloak, the hilt of a dagger made from a wolven\u2014a\ncreature of old.\n"
+           "\u201cDead?\u201d the guard said. \u201cAn attack will\u2014\u201d\n\u201cNot now,\u201d an older guard\ncut in.\n")
+    assert vc.paragraphs(pdf) == [
+        "Tonight, they weren\u2019t armed. Still, I knew they were watchful. They were still armed to the teeth.",
+        "As was I.",
+        "Hidden beneath the cloak, the hilt of a dagger made from a wolven\u2014a creature of old.",
+        "\u201cDead?\u201d the guard said. \u201cAn attack will\u2014\u201d",
+        "\u201cNot now,\u201d an older guard cut in.",
+    ]

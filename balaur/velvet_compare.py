@@ -22,6 +22,7 @@ are not applied here.
 
 import argparse
 import os
+import re
 
 import numpy as np
 
@@ -51,9 +52,30 @@ SEED = 2468
 WAYS = ("1-now", "2-lean", "3-quotes")
 
 
+# A line that ends a paragraph in text copied from a PDF (no blank lines, lines broken at the page width): it ends a
+# sentence or a quote, and the next line starts a new one (a capital or an opening quote)
+ENDS_PARAGRAPH = re.compile(r"[.!?\u2026:\u201d\"\u2019)\u2014]$")
+STARTS_PARAGRAPH = re.compile(r"^[\u201c\"\u2018(A-Z0-9]")
+
+
 def paragraphs(text: str) -> list:
-    """The page's paragraphs: apart by a blank line, each one's lines joined."""
-    return [" ".join(p.split()) for p in text.replace("\r\n", "\n").split("\n\n") if p.strip()]
+    """The page's paragraphs: apart by a blank line, each one's lines joined. A page with no blank lines (copied from a
+    PDF) is split where a line ends a sentence or quote and the next starts a new one."""
+    text = text.replace("\r\n", "\n")
+    blocks = [b for b in text.split("\n\n") if b.strip()]
+    if len(blocks) > 1:
+        return [" ".join(b.split()) for b in blocks]
+    out, current = [], []
+    for line in (l.strip() for l in text.split("\n")):
+        if not line:
+            continue
+        if current and ENDS_PARAGRAPH.search(current[-1]) and STARTS_PARAGRAPH.match(line):
+            out.append(" ".join(current))
+            current = []
+        current.append(line)
+    if current:
+        out.append(" ".join(current))
+    return [" ".join(p.split()) for p in out]
 
 
 def plan(way: str, paragraph: str) -> list:
