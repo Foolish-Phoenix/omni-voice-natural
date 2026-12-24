@@ -4,15 +4,15 @@ written for this (several sentences, commas, endings that settle, one quiet line
 TAKES takes each; the user picks one by ear and it becomes her base clip (the old sample moves to extra/, where its
 speaker embedding still steadies her).
 
-    python -m balaur.velvet_clip --voice /work/narrators/sultry-velvet --out /work/velvet-clips
+    python -m balaur.velvet_clip --voice /work/narrators/sultry-velvet --out /work/velvet-clips/calm
 
-  velvet-clips/<passage>-<take>.wav + .txt    each take and its words
-  velvet-clips/summary.txt                    length, pace, the longest pause and the phrase-end fall (semitones;
+  velvet-clips/calm/<passage>-<take>.wav + .txt    each take and its words
+  velvet-clips/calm/summary.txt               length, pace, the longest pause and the phrase-end fall (semitones;
                                               f12's natural endings fall about 3-4, a lift is above 0)
 
 A livelier set (the user, 2026-12-23: "a tad monotone"; "a sample with plenty of variance, a slightly livelier tone"):
 
-    python -m balaur.velvet_clip --set lively --voice /voice --out /work/velvet-clips
+    python -m balaur.velvet_clip --set lively --voice /voice --out /work/velvet-clips/lively
 
   lively-<passage>-<take>   her current sample copied on passages written to move (a question, a laugh, a gasp, a
                             hush, short lines beside long ones) - her voice for sure, the text brings the life
@@ -115,7 +115,7 @@ def main() -> None:
 
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--voice", default="/work/narrators/sultry-velvet", help="folder with voice.wav and voice.txt")
-    ap.add_argument("--out", default="/work/velvet-clips")
+    ap.add_argument("--out", default="/work/velvet-clips/calm")
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--set", choices=["calm", "lively"], default="calm")
     args = ap.parse_args()

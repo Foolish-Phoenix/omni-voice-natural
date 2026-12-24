@@ -307,7 +307,9 @@ def test_the_qwen_reader_takes_omnivoices_place_and_steps_aside_for_training():
 def test_velvet_base_clip_candidates_and_pick():
     with open(os.path.join(os.path.dirname(SCRIPT), "..", "setup-training.ps1"), encoding="utf-8") as fh:
         ps1 = fh.read()
-    assert "python -m balaur.velvet_clip --set $set --voice /voice --out /work/velvet-clips" in ps1
+    assert "python -m balaur.velvet_clip --set $set --voice /voice --out /work/velvet-clips/$set" in ps1
     pick = ps1.split("if ($Stage -eq 'velvet-pick')")[1].split("exit 0")[0]
     assert "extra" in pick and "docker restart balaur-qwen" in pick and "C:" not in pick
     assert '"$Remote/velvet-clips"' in ps1
+    # picks are found in the calm and lively subfolders (and the old flat folder)
+    assert "@('calm', 'lively', '.')" in ps1

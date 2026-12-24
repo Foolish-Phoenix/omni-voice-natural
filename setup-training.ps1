@@ -177,12 +177,15 @@ Expand-Archive $zipFile -DestinationPath (Join-Path $Dir 'unzip') -Force
 Move-Item (Get-ChildItem (Join-Path $Dir 'unzip') | Select-Object -First 1).FullName $src
 Remove-Item -Recurse -Force (Join-Path $Dir 'unzip'), $zipFile
 
-# Velvet's base clip: -Stage velvet-clips reads candidates into velvet-clips\, then -Stage velvet-pick -Name road-2
+# Velvet's base clip: -Stage velvet-clips (velvet-clips\calm) or velvet-lively (velvet-clips\lively) reads candidates,
+# then -Stage velvet-pick -Name road-2
 # makes that take her sample for the Qwen reader (the old one moves to extra\, where it still steadies her voice)
 if ($Stage -eq 'velvet-pick') {
   Step "Velvet's base clip: $Name"
-  $pick = Join-Path $Dir "velvet-clips\$Name"
-  if (-not (Test-Path "$pick.wav")) { Stop-With "No $pick.wav - the names are in $Dir\velvet-clips (e.g. road-2)." }
+  # the takes live in velvet-clips\calm (the first set) and velvet-clips\lively (the livelier one); older runs left
+  # them in velvet-clips itself
+  $pick = @('calm', 'lively', '.') | ForEach-Object { Join-Path $Dir "velvet-clips\$_\$Name" } | Where-Object { Test-Path "$_.wav" } | Select-Object -First 1
+  if (-not $pick) { Stop-With "No $Name.wav in $Dir\velvet-clips\calm or \lively (names like road-2 or lively-dare-2)." }
   $velvet = Join-Path (Split-Path $Dir -Parent) 'qwen-server\voices\velvet'
   $extra = Join-Path $velvet 'extra'
   New-Item -ItemType Directory -Force -Path $extra | Out-Null
@@ -317,7 +320,7 @@ try {
     $set = if ($Stage -eq 'velvet-lively') { 'lively' } else { 'calm' }
     $voice = @((Join-Path (Split-Path $Dir -Parent) 'qwen-server\voices\velvet'), (Join-Path $Dir 'narrators\sultry-velvet')) | Where-Object { Test-Path (Join-Path $_ 'voice.wav') } | Select-Object -First 1
     if (-not $voice) { Stop-With 'No velvet sample found - run -Stage narrator first.' }
-    docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${voice}:/voice:ro" $QwenImage python -m balaur.velvet_clip --set $set --voice /voice --out /work/velvet-clips
+    docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${voice}:/voice:ro" $QwenImage python -m balaur.velvet_clip --set $set --voice /voice --out /work/velvet-clips/$set
   } elseif ($Stage -eq 'narrator') {
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" $QwenImage python -m balaur.narrator --out /work/narrators
   } else {
@@ -353,9 +356,9 @@ switch ($Stage) {
   'merge3' { Write-Host "`nMerged into $Dir\merged\$Name. Next: omnivoice-setup.ps1 -Model $Name (Balaur repo); the books read at guidance 1.5 unless BOOK_OMNIVOICE_GUIDANCE says otherwise." -ForegroundColor Green }
   'voices' { Write-Host "`nDone. Listen to the files in $Dir\voices-test." -ForegroundColor Green }
   'qwen' { Write-Host "`nDone. Listen in $Dir\qwen-test: 0-$Name (Lyra now), 1-qwen-clone, 2-qwen-designed, 3-qwen-designed-clone - the same file names in each; summary.txt has lengths and pace." -ForegroundColor Green }
-  'velvet-clips' { Write-Host "`nDone. Listen in $Dir\velvet-clips (also on Drive, 'velvet-clips'); summary.txt has pace, pauses and phrase ends. Then -Stage velvet-pick -Name <the one you like, e.g. road-2>." -ForegroundColor Green }
+  'velvet-clips' { Write-Host "`nDone. Listen in $Dir\velvet-clips\calm (also on Drive, 'velvet-clips/calm'); summary.txt has pace, pauses and phrase ends. Then -Stage velvet-pick -Name <the one you like, e.g. road-2>." -ForegroundColor Green }
   'velvet-compare' { Write-Host "`nDone. Listen to 1-now (the earlier way), 2-lean (the new reader) and 3-quotes in $Dir\velvet-compare (also on Drive, 'velvet-compare'), and tell Claude which reads best." -ForegroundColor Green }
-  'velvet-lively' { Write-Host "`nDone. Listen to the lively-* and design-* takes in $Dir\velvet-clips (also on Drive, 'velvet-clips'); summary-lively.txt has pitch range (more = livelier) and likeness to her (below about 0.85 she is someone else). Then -Stage velvet-pick -Name <e.g. lively-dare-2>." -ForegroundColor Green }
+  'velvet-lively' { Write-Host "`nDone. Listen to the lively-* and design-* takes in $Dir\velvet-clips\lively (also on Drive, 'velvet-clips/lively'); summary-lively.txt has pitch range (more = livelier) and likeness to her (below about 0.85 she is someone else). Then -Stage velvet-pick -Name <e.g. lively-dare-2>." -ForegroundColor Green }
   'narrator' { Write-Host "`nDone. Listen in $Dir\narrators: each candidate's voice.wav, scene.wav and passage-1.wav. Delete a folder to design that one again. Then -Stage styletts-test reads with each of them (6-styletts-*)." -ForegroundColor Green }
   'styletts-test' { Write-Host "`nDone. Listen to the 4-styletts-* and 5-styletts-* folders in $Dir\qwen-test (summary-styletts-*.txt has pace)." -ForegroundColor Green }
   'styletts-trial' { Write-Host "`nTrial done - send Claude the 'card memory peak' line above. Next: -Stage styletts (many hours; run again to resume)." -ForegroundColor Green }
