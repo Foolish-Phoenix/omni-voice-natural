@@ -68,6 +68,8 @@ LEAN_WAYS = ("2-lean", "6-lean-warm", "7-lean-warmer", "8-velvet-now", "9-origin
 # 9-original-sample: as 8, but copied from her original design sample (narrators/sultry-velvet), the one the passages
 # the user liked were read from (the user, 2026-12-24: 8 still robotic; lantern-2 is a copy of her)
 ORIGINAL = "velvet-original"
+# The readings from other samples (MILDER and the --sample takes) go in a folder of their own (the user, 2026-12-26)
+SAMPLES_DIR = "samples"
 # 10 and 11: as 9, from her design turned down (the user, 2026-12-26: 9 is good, "a tad too sexy, sultry turned up a
 # bit high"): the same seed and line, her description with less allure - 10 a notch down, 11 plain warm. Each is
 # designed once into narrators/<name> (her original's folder's neighbour) and kept
@@ -269,7 +271,14 @@ def main() -> None:
         text = DEFAULT_PAGE
     page = paragraphs(text)
     os.makedirs(args.out, exist_ok=True)
-    if not all(os.path.exists(os.path.join(args.out, way + ".wav")) for way in MILDER):
+    os.makedirs(os.path.join(args.out, SAMPLES_DIR), exist_ok=True)
+    extras = {f"{12 + i}-{os.path.basename(path)}-sample": path for i, path in enumerate(args.sample)}
+
+    def place(way: str) -> str:
+        """The folder a way's files go in."""
+        return os.path.join(args.out, SAMPLES_DIR) if way in MILDER or way in extras else args.out
+
+    if not all(os.path.exists(os.path.join(place(way), way + ".wav")) for way in MILDER):
         design_milder(os.path.dirname(args.original.rstrip("/")))
     qs.load_model()
     found = qs.voice(args.voice)
@@ -277,10 +286,9 @@ def main() -> None:
         raise SystemExit(f"No voice {args.voice} in {qs.VOICES_DIR}")
     items, voice_db = found
     lines = []
-    extras = {f"{12 + i}-{os.path.basename(path)}-sample": path for i, path in enumerate(args.sample)}
     with torch.inference_mode():
         for way in WAYS + tuple(extras):
-            file = os.path.join(args.out, way + ".wav")
+            file = os.path.join(place(way), way + ".wav")
             if os.path.exists(file):
                 audio, _ = sf.read(file, dtype="float32")
                 print(f"{way}: already there, not read again", flush=True)
@@ -312,7 +320,7 @@ def main() -> None:
                 qs.SAMPLING = {}
                 sf.write(file, audio, qs.RATE)
             if way in LEAN_WAYS or way in extras:
-                done = os.path.join(args.out, way + "-finished.wav")
+                done = os.path.join(place(way), way + "-finished.wav")
                 if not os.path.exists(done):
                     sf.write(done, finished(audio, qs.RATE), qs.RATE)
             lines.append(summary(way, text, audio, qs.RATE))
