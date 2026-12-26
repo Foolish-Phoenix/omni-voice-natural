@@ -115,3 +115,18 @@ def test_her_milder_designs_are_read_like_her_original():
         assert way in vc.WAYS and way in vc.LEAN_WAYS
         assert vc.WARMTH[way] == vc.WARMTH["9-original-sample"]
         assert "sultry" not in text and "romance" not in text and name.startswith("velvet-")
+
+
+def test_a_take_can_be_her_sample_for_the_page(tmp_path):
+    import soundfile as sf
+
+    class Model:
+        def create_voice_clone_prompt(self, ref_audio, ref_text):
+            return ("prompt", ref_text)
+
+    qs.state["model"] = Model()
+    sf.write(str(tmp_path / "f22-4.wav"), np.full(24000, 0.2, dtype=np.float32), 24000)
+    (tmp_path / "f22-4.txt").write_text("She said it twice.\n")
+    found = vc.sample_voice(str(tmp_path / "f22-4.wav"), str(tmp_path / "f22-4.txt"), "12-f22-4-sample")
+    assert found[0] == ("prompt", "She said it twice.") and qs.samples["12-f22-4-sample"][1] == "She said it twice."
+    assert vc.sample_voice(str(tmp_path / "none.wav"), str(tmp_path / "none.txt"), "x") is None

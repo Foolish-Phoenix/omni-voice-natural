@@ -389,7 +389,15 @@ try {
       Write-Host "No page in $page - reading the built-in page instead (paste a book page there for a real one)." -ForegroundColor Yellow
     }
     $data = Join-Path (Split-Path $Dir -Parent) 'qwen-server'
-    docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${data}:/data:ro" $QwenImage python -m balaur.velvet_compare --text /work/compare-page.txt --out /work/velvet-compare
+    # -Name f22-4: the page is also read from that take as her sample (12-f22-4-sample), found in velvet-cast or
+    # velvet-samples with its words (.txt) beside it
+    [string[]]$sample = @()
+    if ($PSBoundParameters.ContainsKey('Name')) {
+      $take = @('velvet-cast\takes-2', 'velvet-cast\takes', 'velvet-cast\clips', 'velvet-samples', 'velvet-say') | Where-Object { (Test-Path (Join-Path $Dir "$_\$Name.wav")) -and (Test-Path (Join-Path $Dir "$_\$Name.txt")) } | Select-Object -First 1
+      if (-not $take) { Stop-With "No $Name.wav with its $Name.txt in $Dir\velvet-cast or velvet-samples." }
+      $sample = '--sample', ('/work/' + ($take -replace '\\', '/') + "/$Name")
+    }
+    docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${data}:/data:ro" $QwenImage python -m balaur.velvet_compare --text /work/compare-page.txt --out /work/velvet-compare @sample
   } elseif ($Stage -eq 'velvet-data') {
     $data = Join-Path (Split-Path $Dir -Parent) 'qwen-server'
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${data}:/data:ro" $QwenImage python -m balaur.velvet_data --out /work/velvet-data

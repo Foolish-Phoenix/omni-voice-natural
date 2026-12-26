@@ -224,9 +224,13 @@ def design_milder(root: str, device: str = "cuda:0") -> None:
 def original_voice(folder: str, name: str = ORIGINAL):
     """(prompt items, loudness) of a design sample (her original by default), registered as name for the judge; None
     if missing."""
+    return sample_voice(os.path.join(folder, "voice.wav"), os.path.join(folder, "voice.txt"), name)
+
+
+def sample_voice(clip: str, words: str, name: str):
+    """(prompt items, loudness) of any sample clip with its words beside it, registered as name; None if missing."""
     import soundfile as sf
 
-    clip, words = os.path.join(folder, "voice.wav"), os.path.join(folder, "voice.txt")
     if not (os.path.exists(clip) and os.path.exists(words)):
         return None
     with open(words, encoding="utf-8-sig") as fh:
@@ -250,6 +254,9 @@ def main() -> None:
     ap.add_argument("--out", default="/work/velvet-compare")
     ap.add_argument("--voice", default=qs.NARRATOR)
     ap.add_argument("--original", default="/work/narrators/sultry-velvet", help="her original design sample's folder")
+    ap.add_argument("--sample", default="",
+                    help="a take to read the page from as well (path without .wav, its .txt beside it), e.g. a cast "
+                         "take the user liked (2026-12-26: f22-4); its way is 12-<name>-sample")
     args = ap.parse_args()
     try:
         with open(args.text, encoding="utf-8-sig") as fh:
@@ -269,21 +276,29 @@ def main() -> None:
         raise SystemExit(f"No voice {args.voice} in {qs.VOICES_DIR}")
     items, voice_db = found
     lines = []
+    extra = f"12-{os.path.basename(args.sample)}-sample" if args.sample else ""
     with torch.inference_mode():
-        for way in WAYS:
+        for way in WAYS + ((extra,) if extra else ()):
             file = os.path.join(args.out, way + ".wav")
             if os.path.exists(file):
                 audio, _ = sf.read(file, dtype="float32")
                 print(f"{way}: already there, not read again", flush=True)
             else:
                 torch.manual_seed(SEED)
-                qs.SAMPLING = {"temperature": WARMTH[way]} if way in WARMTH else {}
+                warmth = WARMTH["9-original-sample"] if way == extra else WARMTH.get(way)
+                qs.SAMPLING = {"temperature": warmth} if warmth else {}
                 if way == "9-original-sample":
                     found = original_voice(args.original)
                     if found is None:
                         print(f"{way}: no sample in {args.original} - left out", flush=True)
                         continue
                     audio = read_way(way, page, *found, ORIGINAL)
+                elif way == extra:
+                    found = sample_voice(args.sample + ".wav", args.sample + ".txt", way)
+                    if found is None:
+                        print(f"{way}: no {args.sample}.wav with its .txt - left out", flush=True)
+                        continue
+                    audio = read_way("9-original-sample", page, *found, way)   # read as 9 is
                 elif way in MILDER:
                     name = MILDER[way][0]
                     found = original_voice(os.path.join(os.path.dirname(args.original.rstrip("/")), name), name)
@@ -295,7 +310,7 @@ def main() -> None:
                     audio = read_way(way, page, items, voice_db, args.voice)
                 qs.SAMPLING = {}
                 sf.write(file, audio, qs.RATE)
-            if way in LEAN_WAYS:
+            if way in LEAN_WAYS or way == extra:
                 done = os.path.join(args.out, way + "-finished.wav")
                 if not os.path.exists(done):
                     sf.write(done, finished(audio, qs.RATE), qs.RATE)
@@ -303,7 +318,7 @@ def main() -> None:
             print(lines[-1], flush=True)
     with open(os.path.join(args.out, "summary.txt"), "w", encoding="utf-8") as fh:
         fh.write("\n".join(lines) + "\n")
-    print(f"Done - listen to {', '.join(w + '.wav' for w in WAYS)} in {args.out}", flush=True)
+    print(f"Done - listen to {', '.join(w + '.wav' for w in WAYS + ((extra,) if extra else ()))} in {args.out}", flush=True)
 
 
 if __name__ == "__main__":
