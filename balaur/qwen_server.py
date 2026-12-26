@@ -637,6 +637,13 @@ CLOSE_VERB = re.compile(
 CLOSE_NEAR = re.compile(r"\bclose\b", re.IGNORECASE)  # what is left once the verb is "cloze" (example: "so close")
 
 
+# A word cut off by a dash at a quote's end is said trailing off, not stressed like a name (the user, 2026-12-26:
+# "An attack will—" said "Will" as if a name)
+# e.g. 'An attack will—”' -> 'An attack will…”'
+# regex101: https://regex101.com/?regex=%28%5Cw%29%5Cs%2A%5B%E2%80%94%E2%80%93%5D%2B%28%3F%3D%5B%E2%80%9D%22%5D%29&testString=An%20attack%20will%E2%80%94%E2%80%9D&flavor=python
+CUT_OFF = re.compile(r'(\w)\s*[—–]+(?=[”"])')
+
+
 def said(text: str) -> str:
     """The text with words Qwen says wrong respelled (SAY and /data/say.json), "close" the verb as "cloze" and the
     adjective as "cloase"."""
@@ -654,6 +661,7 @@ def said(text: str) -> str:
         word = m.group(1) or m.group(2)
         return word[:-2] + ("ZE" if word.isupper() else "ze")
     text = CLOSE_VERB.sub(verb, text)
+    text = CUT_OFF.sub(r"\1…", text)
     return CLOSE_NEAR.sub(lambda m: "CLOASE" if m.group(0).isupper() else m.group(0)[0] + "loase", text)
 
 

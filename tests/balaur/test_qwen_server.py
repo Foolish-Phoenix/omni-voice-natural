@@ -284,3 +284,8 @@ def test_a_bank_written_by_powershell_with_a_byte_order_mark_is_read(tmp_path):
 def test_without_an_installed_lora_the_reader_reads_as_before(tmp_path):
     assert qs.load_lora(object(), str(tmp_path)) is False
     qs.use_lora(True)       # no-op without one
+
+
+def test_a_word_cut_off_at_a_quotes_end_trails_off():
+    assert qs.said("“An attack will—” he said.") == "“An attack will…” he said."
+    assert qs.said("She waited—then went.") == "She waited—then went."
