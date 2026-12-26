@@ -108,3 +108,10 @@ def test_her_original_sample_is_registered_for_the_reading_and_its_judge(tmp_pat
     assert items == ["prompt from Her own words."] and qs.samples[vc.ORIGINAL][1] == "Her own words."
     qs.voices.pop(vc.ORIGINAL), qs.samples.pop(vc.ORIGINAL)
     qs.state["model"] = None
+
+
+def test_her_milder_designs_are_read_like_her_original():
+    for way, (name, text) in vc.MILDER.items():
+        assert way in vc.WAYS and way in vc.LEAN_WAYS
+        assert vc.WARMTH[way] == vc.WARMTH["9-original-sample"]
+        assert "sultry" not in text and "romance" not in text and name.startswith("velvet-")

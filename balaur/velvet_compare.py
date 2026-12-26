@@ -57,15 +57,32 @@ cold gets in everywhere.\u201d"""
 PARAGRAPH_S = 0.5   # the server's pause between paragraphs (BOOK_PARAGRAPH_PAUSE_S)
 SEED = 2468
 WAYS = ("1-now", "2-lean", "3-quotes", "4-flow", "5-flow-altered", "6-lean-warm", "7-lean-warmer", "8-velvet-now",
-        "9-original-sample")
+        "9-original-sample", "10-mellow-sample", "11-warm-sample")
 # The lean reader with Qwen's sampling warmer than its default 0.9, so sentence-final words vary more
-WARMTH = {"6-lean-warm": 1.05, "7-lean-warmer": 1.2, "8-velvet-now": 1.2, "9-original-sample": 1.2}
+WARMTH = {"6-lean-warm": 1.05, "7-lean-warmer": 1.2, "8-velvet-now": 1.2, "9-original-sample": 1.2,
+          "10-mellow-sample": 1.2, "11-warm-sample": 1.2}
 # 8-velvet-now: the reader as installed on 2026-12-24 (lean at 1.2, flat long words read again, clicks and crackle
 # hushed) on the page as it is now (the user added a second page), finished like the books
-LEAN_WAYS = ("2-lean", "6-lean-warm", "7-lean-warmer", "8-velvet-now", "9-original-sample")
+LEAN_WAYS = ("2-lean", "6-lean-warm", "7-lean-warmer", "8-velvet-now", "9-original-sample", "10-mellow-sample",
+             "11-warm-sample")
 # 9-original-sample: as 8, but copied from her original design sample (narrators/sultry-velvet), the one the passages
 # the user liked were read from (the user, 2026-12-24: 8 still robotic; lantern-2 is a copy of her)
 ORIGINAL = "velvet-original"
+# 10 and 11: as 9, from her design turned down (the user, 2026-12-26: 9 is good, "a tad too sexy, sultry turned up a
+# bit high"): the same seed and line, her description with less allure - 10 a notch down, 11 plain warm. Each is
+# designed once into narrators/<name> (her original's folder's neighbour) and kept
+MILDER = {
+    "10-mellow-sample": ("velvet-mellow",
+                         "A woman in her thirties with a low, velvety, warm voice and a neutral American accent, "
+                         "reading a novel aloud at a natural audiobook pace with a quiet hint of allure; a full, rich, "
+                         "resonant tone, clear and smooth, a clean studio recording with soft, barely audible breaths "
+                         "between phrases, never theatrical."),
+    "11-warm-sample": ("velvet-warm",
+                       "A woman in her thirties with a low, velvety, warm voice and a neutral American accent, "
+                       "reading a novel aloud at a natural audiobook pace, relaxed and engaged; a full, rich, resonant "
+                       "tone, clear and smooth, a clean studio recording with soft, barely audible breaths between "
+                       "phrases, not seductive, never theatrical."),
+}
 # The finished copies (<way>-finished.wav) get what the server would add: a faint decay so words don't stop dead (the
 # user chose reflections within 26 ms; 97 ms was heard as a room), and a faint room tone so pauses aren't digital silence
 FINISH_TAPS = ((0.009, 0.10), (0.017, 0.06), (0.026, 0.035))
@@ -176,8 +193,37 @@ def summary(name: str, text: str, audio: np.ndarray, rate: int) -> str:
             f"phrase ends {fall} semitones")
 
 
-def original_voice(folder: str):
-    """(prompt items, loudness) of her original design sample, registered as ORIGINAL for the judge; None if missing."""
+def design_milder(root: str, device: str = "cuda:0") -> None:
+    """Her milder designs (MILDER) made into root/<name> if missing, before the reader loads (one model on the card)."""
+    import soundfile as sf
+    import torch
+
+    from balaur.narrator import REFERENCE_LINE
+    from balaur.qwen_test import DESIGN, LANGUAGE, SEED as DESIGN_SEED, _load, _release
+
+    todo = [(name, text) for name, text in MILDER.values() if not os.path.exists(os.path.join(root, name, "voice.wav"))]
+    if not todo:
+        return
+    model = _load(DESIGN, device)
+    with torch.inference_mode():
+        for name, text in todo:
+            folder = os.path.join(root, name)
+            os.makedirs(folder, exist_ok=True)
+            torch.manual_seed(DESIGN_SEED)
+            wavs, rate = model.generate_voice_design(text=REFERENCE_LINE, instruct=text, language=LANGUAGE)
+            sf.write(os.path.join(folder, "voice.wav"),
+                     listening.trim(np.asarray(wavs[0], dtype=np.float32).squeeze(), rate), rate)
+            for file, words in (("voice.txt", REFERENCE_LINE), ("description.txt", text)):
+                with open(os.path.join(folder, file), "w", encoding="utf-8") as fh:
+                    fh.write(words + "\n")
+            print(f"Designed: {name}", flush=True)
+    del model
+    _release()
+
+
+def original_voice(folder: str, name: str = ORIGINAL):
+    """(prompt items, loudness) of a design sample (her original by default), registered as name for the judge; None
+    if missing."""
     import soundfile as sf
 
     clip, words = os.path.join(folder, "voice.wav"), os.path.join(folder, "voice.txt")
@@ -187,12 +233,12 @@ def original_voice(folder: str):
         said = fh.read().strip()
     audio, rate = sf.read(clip, dtype="float32")
     audio = audio if audio.ndim == 1 else audio.mean(axis=1)
-    items = qs.state["model"].create_voice_clone_prompt(ref_audio=clip, ref_text=said)
-    qs.voices[ORIGINAL] = (items, qs.loudness(audio, rate))
+    items = qs.state["model"].create_voice_clone_prompt(ref_audio=(listening.tapered(audio, rate), rate), ref_text=said)
+    qs.voices[name] = (items, qs.loudness(audio, rate))
     if rate != qs.RATE:
         audio = np.interp(np.arange(0, len(audio), rate / qs.RATE), np.arange(len(audio)), audio).astype(np.float32)
-    qs.samples[ORIGINAL] = (audio, said)
-    return qs.voices[ORIGINAL]
+    qs.samples[name] = (audio, said)
+    return qs.voices[name]
 
 
 def main() -> None:
@@ -215,6 +261,8 @@ def main() -> None:
         text = DEFAULT_PAGE
     page = paragraphs(text)
     os.makedirs(args.out, exist_ok=True)
+    if not all(os.path.exists(os.path.join(args.out, way + ".wav")) for way in MILDER):
+        design_milder(os.path.dirname(args.original.rstrip("/")))
     qs.load_model()
     found = qs.voice(args.voice)
     if found is None:
@@ -236,6 +284,13 @@ def main() -> None:
                         print(f"{way}: no sample in {args.original} - left out", flush=True)
                         continue
                     audio = read_way(way, page, *found, ORIGINAL)
+                elif way in MILDER:
+                    name = MILDER[way][0]
+                    found = original_voice(os.path.join(os.path.dirname(args.original.rstrip("/")), name), name)
+                    if found is None:
+                        print(f"{way}: no {name} design - left out", flush=True)
+                        continue
+                    audio = read_way(way, page, *found, name)
                 else:
                     audio = read_way(way, page, items, voice_db, args.voice)
                 qs.SAMPLING = {}
