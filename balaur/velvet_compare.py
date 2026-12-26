@@ -278,7 +278,18 @@ def main() -> None:
         """The folder a way's files go in."""
         return os.path.join(args.out, SAMPLES_DIR) if way in MILDER or way in extras else args.out
 
-    if not all(os.path.exists(os.path.join(place(way), way + ".wav")) for way in MILDER):
+    def made(way: str) -> str:
+        """Where the way's reading already is - its own folder or any folder the user moved it to inside the
+        compare folder (2026-12-26: the older ones went to "Early Samples") - else where it is to go."""
+        own = os.path.join(place(way), way + ".wav")
+        if os.path.exists(own):
+            return own
+        for root, _, files in os.walk(args.out):
+            if way + ".wav" in files:
+                return os.path.join(root, way + ".wav")
+        return own
+
+    if not all(os.path.exists(made(way)) for way in MILDER):
         design_milder(os.path.dirname(args.original.rstrip("/")))
     qs.load_model()
     found = qs.voice(args.voice)
@@ -288,7 +299,7 @@ def main() -> None:
     lines = []
     with torch.inference_mode():
         for way in WAYS + tuple(extras):
-            file = os.path.join(place(way), way + ".wav")
+            file = made(way)
             if os.path.exists(file):
                 audio, _ = sf.read(file, dtype="float32")
                 print(f"{way}: already there, not read again", flush=True)
@@ -320,7 +331,7 @@ def main() -> None:
                 qs.SAMPLING = {}
                 sf.write(file, audio, qs.RATE)
             if way in LEAN_WAYS or way in extras:
-                done = os.path.join(place(way), way + "-finished.wav")
+                done = file[: -len(".wav")] + "-finished.wav"
                 if not os.path.exists(done):
                     sf.write(done, finished(audio, qs.RATE), qs.RATE)
             lines.append(summary(way, text, audio, qs.RATE))
