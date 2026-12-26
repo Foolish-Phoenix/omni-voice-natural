@@ -63,6 +63,8 @@ param(
   [ValidateRange(1, 99)][int]$Share = 50,
   [ValidatePattern('^\d(\.\d+)?(,\d(\.\d+)?)*$')][string]$Guidance = '1.0,1.25',  # the guidance test's guidances           # the first checkpoint's share of a blend in %
   [ValidatePattern('^[a-z0-9-]{1,40}$')][string]$Name = 'lyra-relaxed',
+  # -Stage velvet-compare -Samples f22-4,m21-3: the page also read from each of these takes as her sample
+  [ValidatePattern('^[a-z0-9, -]*$')][string]$Samples = '',
   # -Stage voices: voice bank ids per character, e.g. -Cast matthew=m04,anne=f12,marilla=f07
   [ValidatePattern('^[a-z0-9=, ]*$')][string]$Cast = '',
   [string]$Branch = 'main',
@@ -389,13 +391,15 @@ try {
       Write-Host "No page in $page - reading the built-in page instead (paste a book page there for a real one)." -ForegroundColor Yellow
     }
     $data = Join-Path (Split-Path $Dir -Parent) 'qwen-server'
-    # -Name f22-4: the page is also read from that take as her sample (12-f22-4-sample), found in velvet-cast or
-    # velvet-samples with its words (.txt) beside it
+    # -Samples f22-4,m21-3 (or -Name f22-4): the page is also read from each take as her sample (12-f22-4-sample,
+    # 13-m21-3-sample...), found in velvet-cast or velvet-samples with its words (.txt) beside it
     [string[]]$sample = @()
-    if ($PSBoundParameters.ContainsKey('Name')) {
-      $take = @('velvet-cast\takes-2', 'velvet-cast\takes', 'velvet-cast\clips', 'velvet-samples', 'velvet-say') | Where-Object { (Test-Path (Join-Path $Dir "$_\$Name.wav")) -and (Test-Path (Join-Path $Dir "$_\$Name.txt")) } | Select-Object -First 1
-      if (-not $take) { Stop-With "No $Name.wav with its $Name.txt in $Dir\velvet-cast or velvet-samples." }
-      $sample = '--sample', ('/work/' + ($take -replace '\\', '/') + "/$Name")
+    $takes = @($Samples -split '[, ]+' | Where-Object { $_ })
+    if (-not $takes -and $PSBoundParameters.ContainsKey('Name')) { $takes = @($Name) }
+    foreach ($one in $takes) {
+      $take = @('velvet-cast\takes-2', 'velvet-cast\takes', 'velvet-cast\clips', 'velvet-samples', 'velvet-say') | Where-Object { (Test-Path (Join-Path $Dir "$_\$one.wav")) -and (Test-Path (Join-Path $Dir "$_\$one.txt")) } | Select-Object -First 1
+      if (-not $take) { Stop-With "No $one.wav with its $one.txt in $Dir\velvet-cast or velvet-samples." }
+      $sample += '--sample', ('/work/' + ($take -replace '\\', '/') + "/$one")
     }
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${data}:/data:ro" $QwenImage python -m balaur.velvet_compare --text /work/compare-page.txt --out /work/velvet-compare @sample
   } elseif ($Stage -eq 'velvet-data') {
