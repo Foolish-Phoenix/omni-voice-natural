@@ -40,6 +40,7 @@ from balaur.narrator import pieces
 
 BASE = "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
 LANGUAGE = "English"
+LORA_LANGUAGE = "Auto"      # the LoRA was trained with no language tag (Qwen's fine-tuning layout)
 RATE = 24000
 DATA = os.environ.get("QWEN_DATA", "/data")
 VOICES_DIR = os.path.join(DATA, "voices")
@@ -438,7 +439,11 @@ def wanted(name: str) -> str:
 
 # --- the model ---------------------------------------------------------------------------------------------------
 
-state = {"model": None, "status": "loading"}
+state = {"model": None, "status": "loading", "lora": False}
+# velvet's LoRA (balaur/velvet_train.py, installed by -Stage velvet-train-pick): her narration is read with it, from
+# her speaker embedding alone as it was trained; every other voice (the cast) with it switched off
+LORA_DIR = os.path.join(DATA, "velvet-lora")
+lora_items: set = set()     # id() of the prompt items that read with the LoRA on
 voices: dict = {}           # name → (prompt items, the sample's loudness)
 gpu = threading.Lock()      # one reading at a time on the card
 
@@ -451,11 +456,43 @@ def load_model() -> None:
         device = os.environ.get("QWEN_DEVICE", "cuda:0" if torch.cuda.is_available() else "cpu")
         dtype = torch.bfloat16 if device != "cpu" else torch.float32
         state["model"] = Qwen3TTSModel.from_pretrained(BASE, device_map=device, dtype=dtype)
+        state["lora"] = load_lora(state["model"].model.talker)
         state["status"] = "ready"
         log.info("Qwen3-TTS ready on %s; the narrator is %s", device, NARRATOR)
     except Exception:  # noqa: BLE001 – logged here, clients only see "failed"
         log.exception("Qwen3-TTS failed to load")
         state["status"] = "failed"
+
+
+def load_lora(talker, folder: str = LORA_DIR) -> bool:
+    """velvet's LoRA put into the talker when one is installed; False (and the plain model) otherwise."""
+    weights, meta_file = os.path.join(folder, "adapter.safetensors"), os.path.join(folder, "adapter.json")
+    if not (os.path.exists(weights) and os.path.exists(meta_file)):
+        return False
+    try:
+        from peft import LoraConfig, inject_adapter_in_model, set_peft_model_state_dict
+        from safetensors.torch import load_file
+
+        with open(meta_file, encoding="utf-8") as fh:
+            meta = json.load(fh)
+        inject_adapter_in_model(LoraConfig(r=meta["rank"], lora_alpha=meta["alpha"], target_modules=meta["targets"],
+                                           bias="none"), talker)
+        set_peft_model_state_dict(talker, load_file(weights))
+        talker.to(next(p for p in talker.parameters()).dtype)
+        log.info("velvet's LoRA loaded from %s", folder)
+        return True
+    except Exception:  # noqa: BLE001 – the reader still reads, without it
+        log.exception("velvet's LoRA could not be loaded - reading without it")
+        return False
+
+
+def use_lora(on: bool) -> None:
+    """Switches the LoRA layers on or off (no-op without them)."""
+    if not state.get("lora"):
+        return
+    for module in state["model"].model.talker.modules():
+        if hasattr(module, "enable_adapters") and hasattr(module, "lora_A"):
+            module.enable_adapters(on)
 
 
 def voice(name: str):
@@ -471,7 +508,18 @@ def voice(name: str):
 
     clip, words, extra = found
     model = state["model"]
-    items = model.create_voice_clone_prompt(ref_audio=clip, ref_text=words)
+    if state.get("lora") and name == NARRATOR:
+        # read as her LoRA was trained: from her speaker embedding alone, no recording to copy
+        items = model.create_voice_clone_prompt(ref_audio=clip, x_vector_only_mode=True)
+        lora_items.add(id(items))
+    else:
+        # her sample tapered at its ends: lantern-2 itself was cut off mid-breath with a click (the user, 2026-12-26),
+        # and Qwen copies what it hears
+        import soundfile as sf
+
+        raw, raw_rate = sf.read(clip, dtype="float32")
+        raw = raw if raw.ndim == 1 else raw.mean(axis=1)
+        items = model.create_voice_clone_prompt(ref_audio=(listening.tapered(raw, raw_rate), raw_rate), ref_text=words)
     if extra:
         more = model.create_voice_clone_prompt(ref_audio=extra, x_vector_only_mode=True)
         embeddings = torch.stack([items[0].ref_spk_embedding] + [m.ref_spk_embedding.to(items[0].ref_spk_embedding)
@@ -546,7 +594,9 @@ def read_pieces(texts: list, items: list, voice_db: float, lean: bool = False, r
         wavs, rate = [], RATE
         for start in range(0, len(todo), BATCH):
             batch = [texts[i] for i in todo[start:start + BATCH]]
-            got, rate = state["model"].generate_voice_clone(text=batch, language=LANGUAGE,
+            lora = id(items) in lora_items
+            use_lora(lora)
+            got, rate = state["model"].generate_voice_clone(text=batch, language=LORA_LANGUAGE if lora else LANGUAGE,
                                                             voice_clone_prompt=items * len(batch), **SAMPLING)
             wavs += list(got)
         again = []

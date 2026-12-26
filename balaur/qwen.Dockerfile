@@ -10,6 +10,8 @@ RUN pip install torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pyto
 RUN pip install qwen-tts==0.1.1 "tokenizers>=0.22.0,<=0.23.0"
 # the book reader's web side (balaur/qwen_server.py)
 RUN pip install fastapi==0.115.6 "uvicorn==0.34.0" python-multipart==0.0.20
+# velvet's LoRA: training (balaur/velvet_train.py) and the reader loading it
+RUN pip install peft==0.17.1
 WORKDIR /src
 COPY balaur ./balaur
 CMD ["python", "-m", "balaur.qwen_test", "--help"]

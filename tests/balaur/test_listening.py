@@ -40,3 +40,16 @@ def test_join_puts_a_paragraph_pause_between_paragraphs_only():
 def test_words_per_minute():
     assert listening.words_per_minute(["Matthew's horse couldn't wait."], 2.0) == 120.0
     assert listening.words_per_minute(["x"], 0) == 0.0
+
+
+def test_a_take_tapers_to_silence_instead_of_stopping_mid_breath():
+    import numpy as np
+    rate = 24000
+    t = np.arange(rate) / rate
+    voice = (0.3 * np.sin(2 * np.pi * 200 * t)).astype(np.float32)
+    breath = (0.006 * np.random.default_rng(1).standard_normal(int(rate * 0.2))).astype(np.float32)   # about -44 dB
+    audio = np.concatenate([np.zeros(rate // 2, dtype=np.float32), voice, breath, np.zeros(rate // 2, dtype=np.float32)])
+    out = listening.trim(audio, rate)
+    assert len(out) > rate + int(rate * 0.15)            # the breath is kept, not cut at the voice's end
+    assert abs(out[-1]) < 1e-4 and np.abs(out[-20:]).max() < 0.002    # and fades out to nothing
+    assert abs(out[0]) < 1e-4

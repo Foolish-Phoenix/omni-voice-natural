@@ -279,3 +279,8 @@ def test_a_bank_voice_picked_as_its_own_designed_voice_is_not_read_as_velvet(tmp
 def test_a_bank_written_by_powershell_with_a_byte_order_mark_is_read(tmp_path):
     (tmp_path / "voicebank.json").write_bytes(b"\xef\xbb\xbf" + b'{"speaker": "velvet", "voices": [{"id": "m23", "own": true}]}')
     assert qs.bank_speaker(str(tmp_path)) == "velvet" and qs.bank_own("m23", str(tmp_path))
+
+
+def test_without_an_installed_lora_the_reader_reads_as_before(tmp_path):
+    assert qs.load_lora(object(), str(tmp_path)) is False
+    qs.use_lora(True)       # no-op without one

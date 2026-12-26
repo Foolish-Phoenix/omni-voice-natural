@@ -53,7 +53,7 @@
 # No positional parameters: a stray word (the 1500 of -Blend 1000 1500) must not become -Dir
 [CmdletBinding(PositionalBinding = $false)]
 param(
-  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen', 'narrator', 'fantasy', 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish', 'styletts-long-trial', 'styletts-long', 'previews-setup', 'qwen-server', 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-pick', 'velvet-cast', 'velvet-cast-pick', 'velvet-say')][string]$Stage = 'trial',
+  [ValidateSet('trial', 'full', 'judge', 'merge', 'round2', 'judge2', 'blend2', 'guide2', 'merge2', 'round3', 'judge3', 'blend3', 'guide3', 'merge3', 'voices', 'voicebank', 'qwen', 'narrator', 'fantasy', 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish', 'styletts-long-trial', 'styletts-long', 'previews-setup', 'qwen-server', 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-pick', 'velvet-cast', 'velvet-cast-pick', 'velvet-say', 'velvet-data', 'velvet-train-trial', 'velvet-train', 'velvet-train-pick')][string]$Stage = 'trial',
   [string]$Dir = 'E:\Balaur\lyra-training',          # never C: - the user keeps C: free
   [string]$Voices = 'E:\Balaur\omnivoice\data\voices', # Lyra's saved voice clip, read-only
   [int]$Checkpoint = 0,
@@ -77,7 +77,7 @@ $Zip = "https://codeload.github.com/Foolish-Phoenix/omni-voice-natural/zip/refs/
 # 8 GB card; Windows and a browser may hold 0.5-1.2 GB of it when it also drives the monitor.
 # Training needs about 6.5 GB; the voice stages only read with the model (about 3 GB).
 $StyleStages = 'styletts-test', 'styletts-trial', 'styletts', 'styletts-polish-trial', 'styletts-polish', 'styletts-long-trial', 'styletts-long'
-$NeedMiB = if ($Stage -in 'qwen', 'narrator', 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-cast', 'velvet-say') { 5000 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } elseif ($Stage -eq 'styletts-test') { 3000 } elseif ($Stage -in $StyleStages) { 6000 } else { 6500 }
+$NeedMiB = if ($Stage -in 'qwen', 'narrator', 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-cast', 'velvet-say', 'velvet-data') { 5000 } elseif ($Stage -in 'velvet-train-trial', 'velvet-train') { 6500 } elseif ($Stage -in 'voices', 'voicebank') { 4000 } elseif ($Stage -eq 'styletts-test') { 3000 } elseif ($Stage -in $StyleStages) { 6000 } else { 6500 }
 
 function Step([string]$Text) { Write-Host "`n== $Text" -ForegroundColor Cyan }
 function Stop-With([string]$Text) { Write-Host "`n$Text" -ForegroundColor Yellow; exit 1 }
@@ -101,6 +101,10 @@ function Send-Previews {
   $velvetSamples = Join-Path $Dir 'velvet-samples'
   if (Test-Path $velvetSamples) {
     & $Rclone copy $velvetSamples "$Remote/velvet-samples" --config $RcloneConf --include '*.wav' --include 'summary.txt' -q
+  }
+  $trained = Join-Path $Dir 'velvet-train'
+  if (Test-Path $trained) {
+    & $Rclone copy $trained "$Remote/velvet-train" --config $RcloneConf --include '/*/*.wav' -q
   }
   $say = Join-Path $Dir 'velvet-say'
   if (Test-Path $say) {
@@ -210,6 +214,24 @@ if ($Stage -eq 'velvet-pick') {
   exit 0
 }
 
+# -Stage velvet-train-pick -Name epoch-2: that epoch's LoRA reads velvet's narration (the reader restarts with it);
+# -Name off takes it out again
+if ($Stage -eq 'velvet-train-pick') {
+  $lora = Join-Path (Split-Path $Dir -Parent) 'qwen-server\velvet-lora'
+  if ($Name -eq 'off') {
+    Remove-Item -Recurse -Force $lora -ErrorAction SilentlyContinue
+    Write-Host "`nvelvet reads without her LoRA again." -ForegroundColor Green
+  } else {
+    $epoch = Join-Path $Dir "velvet-train\$Name"
+    if (-not (Test-Path (Join-Path $epoch 'adapter.safetensors'))) { Stop-With "No $Name in $Dir\velvet-train (names like epoch-2)." }
+    New-Item -ItemType Directory -Force -Path $lora | Out-Null
+    Copy-Item -Force (Join-Path $epoch 'adapter.safetensors'), (Join-Path $epoch 'adapter.json') $lora
+    Write-Host "`n$Name is velvet's LoRA now ($lora)." -ForegroundColor Green
+  }
+  if (docker ps -q -f 'name=^balaur-qwen$') { docker restart balaur-qwen | Out-Null; Write-Host 'The Qwen reader restarts with it (about a minute).' }
+  exit 0
+}
+
 # -Stage velvet-cast-pick -Name m22-1: that take becomes the character's clip in velvet's cast (velvet-cast\clips) and
 # the character joins the cast (voicebank.json): velvet doing that voice, or with -Own the designed voice itself.
 # A character with no pick is read by velvet as narrator
@@ -240,13 +262,13 @@ if ($Stage -in $StyleStages) {
   Step 'Building the StyleTTS 2 image (the first build downloads a few GB)'
   docker build -f (Join-Path $src 'balaur\styletts.Dockerfile') -t $StyleImage $src
   if ($LASTEXITCODE -ne 0) { Stop-With 'Building the StyleTTS 2 image failed - send Claude the lines above.' }
-} elseif ($Stage -notin 'narrator', 'qwen-server', 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-cast', 'velvet-say') {
+} elseif ($Stage -notin 'narrator', 'qwen-server', 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-cast', 'velvet-say', 'velvet-data', 'velvet-train-trial', 'velvet-train') {
   Step 'Building the training image (the first build downloads a few GB)'
   docker build -f (Join-Path $src 'balaur\Dockerfile') -t $Image $src
   if ($LASTEXITCODE -ne 0) { Stop-With 'Building the image failed - send Claude the lines above.' }
 }
 $QwenImage = 'balaur-qwen-test'
-if ($Stage -in 'qwen', 'narrator', 'qwen-server', 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-cast', 'velvet-say') {
+if ($Stage -in 'qwen', 'narrator', 'qwen-server', 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-cast', 'velvet-say', 'velvet-data', 'velvet-train-trial', 'velvet-train') {
   Step 'Building the Qwen3-TTS image (the first build downloads a few GB)'
   docker build -f (Join-Path $src 'balaur\qwen.Dockerfile') -t $QwenImage $src
   if ($LASTEXITCODE -ne 0) { Stop-With 'Building the Qwen image failed - send Claude the lines above.' }
@@ -365,6 +387,13 @@ try {
     }
     $data = Join-Path (Split-Path $Dir -Parent) 'qwen-server'
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${data}:/data:ro" $QwenImage python -m balaur.velvet_compare --text /work/compare-page.txt --out /work/velvet-compare
+  } elseif ($Stage -eq 'velvet-data') {
+    $data = Join-Path (Split-Path $Dir -Parent) 'qwen-server'
+    docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${data}:/data:ro" $QwenImage python -m balaur.velvet_data --out /work/velvet-data
+  } elseif ($Stage -in 'velvet-train-trial', 'velvet-train') {
+    $data = Join-Path (Split-Path $Dir -Parent) 'qwen-server'
+    $trial = if ($Stage -eq 'velvet-train-trial') { '--trial' } else { '' }
+    docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${data}:/data:ro" $QwenImage python -m balaur.velvet_train --data /work/velvet-data/train.jsonl --out /work/velvet-train $trial
   } elseif ($Stage -eq 'velvet-say') {
     $data = Join-Path (Split-Path $Dir -Parent) 'qwen-server'
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${data}:/data:ro" $QwenImage python -m balaur.velvet_say --out /work/velvet-say
@@ -392,7 +421,7 @@ try {
   if ($cpuOnly) { docker stop balaur-narrator-cpu *> $null } else { docker stop balaur-lyra-run *> $null }
   Restore-Reading
   if ($previewJob) { Stop-Job $previewJob; Remove-Job $previewJob -Force; Send-Previews }
-  if ($Stage -in 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-cast', 'velvet-say') { Send-Previews }
+  if ($Stage -in 'velvet-clips', 'velvet-lively', 'velvet-compare', 'velvet-samples', 'velvet-cast', 'velvet-say', 'velvet-train') { Send-Previews }
 }
 if ($code -ne 0) { Stop-With 'The run stopped with an error - send Claude the last 30 lines above.' }
 
@@ -415,6 +444,9 @@ switch ($Stage) {
   'velvet-clips' { Write-Host "`nDone. Listen in $Dir\velvet-clips\calm (also on Drive, 'velvet-clips/calm'); summary.txt has pace, pauses and phrase ends. Then -Stage velvet-pick -Name <the one you like, e.g. road-2>." -ForegroundColor Green }
   'velvet-samples' { Write-Host "`nDone. Listen in $Dir\velvet-samples (also on Drive, 'velvet-samples'): orig-* read from her original design sample (as lantern-2 was), copy-* from lantern-2; summary.txt compares them with lantern-2. Then -Stage velvet-pick -Name <e.g. orig-lantern-1>." -ForegroundColor Green }
   'velvet-compare' { Write-Host "`nDone. Listen to 9-original-sample-finished (copied from her original design sample) beside 8-velvet-now-finished (from lantern-2): the reader as installed now, read and finished like the books (quotes in velvet's voice here; the character voices are in the books); a file already there is not read again in $Dir\velvet-compare (also on Drive, 'velvet-compare'), and tell Claude which reads best." -ForegroundColor Green }
+  'velvet-data' { Write-Host "`nDone. velvet's training lines are in $Dir\velvet-data (train.jsonl). Next: -Stage velvet-train-trial (send Claude the memory peak), then -Stage velvet-train." -ForegroundColor Green }
+  'velvet-train-trial' { Write-Host "`nTrial done - send Claude the 'card memory peak' line above. Next: -Stage velvet-train (a few hours)." -ForegroundColor Green }
+  'velvet-train' { Write-Host "`nTraining done. Listen to each epoch in $Dir\velvet-train (also on Drive, 'velvet-train'): lantern, hearth and shore read with that epoch. Then -Stage velvet-train-pick -Name epoch-<n> (or -Name off)." -ForegroundColor Green }
   'velvet-say' { Write-Host "`nDone. Listen in $Dir\velvet-say (also on Drive, 'velvet-say'): near-* is 'close to the fire', shut-* is 'close the door', each spelling twice; tell Claude which spelling says each one right." -ForegroundColor Green }
   'velvet-cast' { Write-Host "`nDone. Listen to the *-as-velvet takes in $Dir\velvet-cast\takes (also on Drive, 'velvet-cast'): velvet doing each character (m21 gruff old man, m22 cocky young man, m23 cold noble, m24 big hearty man, f21 bright young woman, f22 stern older woman, f23 gentle woman, f24 sarcastic young woman). New in $Dir\velvet-cast\takes-2: f21-f24 and m21 takes 3-5 (only a hint of the character) and long versions of your picks (m22-1-long, m23-2-long, m24-1-long). Pick each one you like: -Stage velvet-cast-pick -Name m22-1-long (velvet doing it), add -Own for a designed voice itself (m23-2-long -Own); a character with no pick is read by velvet as narrator. Then -Stage qwen-server." -ForegroundColor Green }
   'velvet-lively' { Write-Host "`nDone. Listen to the lively-* and design-* takes in $Dir\velvet-clips\lively (also on Drive, 'velvet-clips/lively'); summary-lively.txt has pitch range (more = livelier) and likeness to her (below about 0.85 she is someone else). Then -Stage velvet-pick -Name <e.g. lively-dare-2>." -ForegroundColor Green }

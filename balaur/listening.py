@@ -17,6 +17,13 @@ MAX_PASSAGES = 3           # book passages read besides the scene
 QUIET_DB = -45.0           # trim: frames below this at a paragraph's edges are silence
 FRAME_S = 0.02
 MARGIN_S = 0.05
+# The end of a take tapers to silence instead of being cut (the user, 2026-12-26: every sample ended in a click - cut
+# while her trailing breath was still at -44 dB): the tail is kept until it falls below TAIL_DB (TAIL_MAX_S at most),
+# then faded out over FADE_OUT_S; the start fades in over FADE_IN_S
+TAIL_DB = -60.0
+TAIL_MAX_S = 0.3
+FADE_OUT_S = 0.08
+FADE_IN_S = 0.01
 
 # a word, for words per minute. Example: "Matthew's" "couldn't" "Green"
 WORD = re.compile(r"[A-Za-z0-9]+(?:['’][A-Za-z]+)*")
@@ -54,7 +61,28 @@ def trim(audio: np.ndarray, rate: int) -> np.ndarray:
     if len(loud) == 0:
         return audio
     margin = int(rate * MARGIN_S)
-    return audio[max(0, loud[0] * size - margin): min(len(audio), (loud[-1] + 1) * size + margin)]
+    last = loud[-1]
+    tail = last + 1
+    while tail < frames and tail - last <= TAIL_MAX_S / FRAME_S and level[tail] > TAIL_DB:
+        tail += 1
+    out = audio[max(0, loud[0] * size - margin): min(len(audio), tail * size + margin)]
+    return tapered(out, rate)
+
+
+def tapered(audio: np.ndarray, rate: int) -> np.ndarray:
+    """The audio fading in over FADE_IN_S and out over FADE_OUT_S (cosine), so it neither starts nor stops with a
+    click."""
+    out = np.array(audio, dtype=np.float32, copy=True)
+    for seconds, tail in ((FADE_IN_S, False), (FADE_OUT_S, True)):
+        n = min(len(out) // 2, int(rate * seconds))
+        if n < 2:
+            continue
+        ramp = (0.5 - 0.5 * np.cos(np.linspace(0, np.pi, n))).astype(np.float32)
+        if tail:
+            out[-n:] *= ramp[::-1]
+        else:
+            out[:n] *= ramp
+    return out
 
 
 def join(paragraphs: list, rate: int) -> np.ndarray:
