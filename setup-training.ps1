@@ -64,7 +64,8 @@ param(
   [ValidatePattern('^\d(\.\d+)?(,\d(\.\d+)?)*$')][string]$Guidance = '1.0,1.25',  # the guidance test's guidances           # the first checkpoint's share of a blend in %
   [ValidatePattern('^[a-z0-9-]{1,40}$')][string]$Name = 'lyra-relaxed',
   # -Stage velvet-compare -Samples f22-4,m21-3: the page also read from each of these takes as her sample
-  [ValidatePattern('^[a-z0-9, -]*$')][string]$Samples = '',
+  # (an array: PowerShell hands a bare f22-4,m21-3 over as a list, not as one word)
+  [ValidatePattern('^[a-z0-9, -]*$')][string[]]$Samples = @(),
   # -Stage voices: voice bank ids per character, e.g. -Cast matthew=m04,anne=f12,marilla=f07
   [ValidatePattern('^[a-z0-9=, ]*$')][string]$Cast = '',
   [string]$Branch = 'main',
@@ -394,7 +395,7 @@ try {
     # -Samples f22-4,m21-3 (or -Name f22-4): the page is also read from each take as her sample (12-f22-4-sample,
     # 13-m21-3-sample...), found in velvet-cast or velvet-samples with its words (.txt) beside it
     [string[]]$sample = @()
-    $takes = @($Samples -split '[, ]+' | Where-Object { $_ })
+    $takes = @($Samples | ForEach-Object { $_ -split '[, ]+' } | Where-Object { $_ })
     if (-not $takes -and $PSBoundParameters.ContainsKey('Name')) { $takes = @($Name) }
     foreach ($one in $takes) {
       $take = @('velvet-cast\takes-2', 'velvet-cast\takes', 'velvet-cast\clips', 'velvet-samples', 'velvet-say') | Where-Object { (Test-Path (Join-Path $Dir "$_\$one.wav")) -and (Test-Path (Join-Path $Dir "$_\$one.txt")) } | Select-Object -First 1
