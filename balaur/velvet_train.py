@@ -79,16 +79,22 @@ def loss_of(model, batch, speaker_embedding):
     attention_mask = batch["attention_mask"].to(dev)
     labels = batch["codec_0_labels"].to(dev)
     codec_mask = batch["codec_mask"].to(dev)
-    text_emb = model.talker.model.text_embedding(input_ids[:, :, 0]) * text_mask
+    # projected as the model does when it reads (Qwen's script leaves the projection out - it only runs because the
+    # 1.7B model's sizes happen to match - and trains on embeddings the reading never sees)
+    text_emb = model.talker.text_projection(model.talker.model.text_embedding(input_ids[:, :, 0])) * text_mask
     codec_emb = model.talker.model.codec_embedding(input_ids[:, :, 1]) * codec_emb_mask
     codec_emb[:, 6, :] = speaker_embedding
     embeds = text_emb + codec_emb
     for i in range(1, 16):
         embeds = embeds + model.talker.code_predictor.get_input_embeddings()[i - 1](codec_ids[:, :, i]) \
             * codec_mask.unsqueeze(-1)
+    # aligned as the model reads (measured 2026-12-26 on the model's own reading, laid out by the dataset): the loss
+    # shifts the labels by one itself, so they go in unshifted (Qwen's script shifts them again and trains her to
+    # guess two steps ahead: loss 10.4 on its own reading, 0.56 aligned), and the code predictor gets the hidden state
+    # of the step that chose the frame's first code, as when reading (sub-talker loss 3.3, not 5.8)
     out = model.talker(inputs_embeds=embeds[:, :-1, :], attention_mask=attention_mask[:, :-1],
-                       labels=labels[:, 1:], output_hidden_states=True)
-    hidden = out.hidden_states[0][-1][codec_mask[:, :-1]]
+                       labels=labels[:, :-1], output_hidden_states=True)
+    hidden = out.hidden_states[0][-1][codec_mask[:, 1:]]
     _, sub_loss = model.talker.forward_sub_talker_finetune(codec_ids[codec_mask], hidden)
     return out.loss + SUB_TALKER_WEIGHT * sub_loss if sub_loss is not None else out.loss + torch.zeros(())
 

@@ -209,6 +209,9 @@ if ($Stage -eq 'velvet-pick') {
   if (Test-Path (Join-Path $velvet 'voice.wav')) { Move-Item -Force (Join-Path $velvet 'voice.wav') (Join-Path $extra ("sample-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.wav')) }
   Copy-Item -Force "$pick.wav" (Join-Path $velvet 'voice.wav')
   Copy-Item -Force "$pick.txt" (Join-Path $velvet 'voice.txt')
+  # tapered at its ends, no click (the code just fetched, in the reader's image)
+  docker run --rm -v "${src}:/src:ro" -v "${velvet}:/v" -w /src balaur-qwen-test python -m balaur.taper /v/voice.wav /v/voice.wav
+  if ($LASTEXITCODE -ne 0) { Write-Host 'Tapering the sample failed - it is used as it is (the reader tapers it when it loads it).' -ForegroundColor Yellow }
   if (docker ps -q -f 'name=^balaur-qwen$') { docker restart balaur-qwen | Out-Null; Write-Host 'The Qwen reader restarts with it (about a minute).' }
   Write-Host "`n$Name is velvet's base clip now ($velvet)." -ForegroundColor Green
   exit 0
