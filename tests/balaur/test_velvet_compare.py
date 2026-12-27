@@ -137,3 +137,11 @@ def test_the_10b_candidates_keep_its_tone_and_read_a_long_sentence():
     for name, (text, seed, line) in vc.DESIGNS.items():
         assert "faintest hint of allure" in text and line == vc.LONG_LINE and isinstance(seed, int)
     assert len({(t, s) for t, s, _ in vc.DESIGNS.values()}) == len(vc.DESIGNS)
+
+
+def test_a_pure_drone_measures_buzzier_than_a_noisy_voice():
+    rate = 24000
+    t = np.arange(rate) / rate
+    drone = (0.2 * np.sin(2 * np.pi * 170 * t)).astype(np.float32)
+    noisy = drone + (0.15 * np.random.default_rng(3).standard_normal(rate)).astype(np.float32)
+    assert vc.buzz(drone, rate) > vc.BUZZY_DB > vc.buzz(noisy, rate)

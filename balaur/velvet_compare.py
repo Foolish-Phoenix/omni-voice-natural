@@ -257,7 +257,35 @@ DESIGNS = {
     "velvet-10b-flow-7": (TONE_10B.format(extra=FLOWING), 7, LONG_LINE),
     "velvet-10b-flow-42": (TONE_10B.format(extra=FLOWING), 42, LONG_LINE),
     "velvet-10b-flow-99": (TONE_10B.format(extra=FLOWING), 99, LONG_LINE),
+    # velvet-10b-long's tone was liked, but it hums - "a drone under her at the same pitch" (the user, 2026-12-27),
+    # measured as the most buzzy of her voices (BUZZ_NOTE), and the reader copies it: the same description, other seeds
+    "velvet-10b-long-7": (TONE_10B.format(extra=""), 7, LONG_LINE),
+    "velvet-10b-long-42": (TONE_10B.format(extra=""), 42, LONG_LINE),
+    "velvet-10b-long-99": (TONE_10B.format(extra=""), 99, LONG_LINE),
+    "velvet-10b-long-2024": (TONE_10B.format(extra=""), 2024, LONG_LINE),
 }
+# How buzzy a voice is: the median harmonics-to-noise ratio of its voiced frames (autocorrelation). velvet-10b-long,
+# heard as droning, measured 7.1 dB; lantern-2 and 10b's reading 5.8, 10-mellow 6.2. Above BUZZY_DB is flagged
+BUZZY_DB = 6.6
+BUZZ_NOTE = "buzz (lantern-2 5.8, the droning 10b-long 7.1)"
+
+
+def buzz(audio: np.ndarray, rate: int) -> float:
+    """Median harmonics-to-noise ratio in dB of the voiced 40 ms frames (pitch 70-400 Hz); 0 when none."""
+    size, hop = int(rate * 0.04), int(rate * 0.02)
+    lo, hi = rate // 400, rate // 70
+    vals = []
+    for start in range(0, len(audio) - size, hop):
+        x = audio[start:start + size].astype(np.float64)
+        if np.sqrt((x ** 2).mean()) < 0.01:
+            continue
+        x = x - x.mean()
+        ac = np.correlate(x, x, "full")[size - 1:]
+        ac = ac / (ac[0] + 1e-9)
+        r = ac[lo + int(np.argmax(ac[lo:hi]))]
+        if r > 0.3:
+            vals.append(10 * np.log10(r / (1 - r + 1e-6)))
+    return float(np.median(vals)) if vals else 0.0
 DESIGNS_DIR = os.path.join("samples", "designs")
 
 
@@ -294,8 +322,11 @@ def design_clips(root: str, listen: str, device: str = "cuda:0") -> list:
     for name, (_, _, line) in DESIGNS.items():
         for src, dst in (("voice.wav", name + ".wav"), ("voice.txt", name + ".txt")):
             shutil.copyfile(os.path.join(root, name, src), os.path.join(listen, dst))
-        info = sf.info(os.path.join(listen, name + ".wav"))
-        lines.append(f"{name}: {info.duration:.1f} s, {len(line.split()) / info.duration * 60:.0f} wpm")
+        audio, rate = sf.read(os.path.join(listen, name + ".wav"), dtype="float32")
+        audio = audio if audio.ndim == 1 else audio.mean(axis=1)
+        seconds, hum = len(audio) / rate, buzz(audio, rate)
+        lines.append(f"{name}: {seconds:.1f} s, {len(line.split()) / seconds * 60:.0f} wpm, {BUZZ_NOTE} {hum:.1f}"
+                     + (" - BUZZY" if hum > BUZZY_DB else ""))
     return lines
 
 
