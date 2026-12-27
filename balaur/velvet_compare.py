@@ -57,14 +57,15 @@ cold gets in everywhere.\u201d"""
 PARAGRAPH_S = 0.5   # the server's pause between paragraphs (BOOK_PARAGRAPH_PAUSE_S)
 SEED = 2468
 WAYS = ("1-now", "2-lean", "3-quotes", "4-flow", "5-flow-altered", "6-lean-warm", "7-lean-warmer", "8-velvet-now",
-        "9-original-sample", "10-mellow-sample", "11-warm-sample")
+        "9-original-sample", "10-mellow-sample", "11-warm-sample", "10b-faint-allure-sample", "10c-storyteller-sample")
 # The lean reader with Qwen's sampling warmer than its default 0.9, so sentence-final words vary more
 WARMTH = {"6-lean-warm": 1.05, "7-lean-warmer": 1.2, "8-velvet-now": 1.2, "9-original-sample": 1.2,
-          "10-mellow-sample": 1.2, "11-warm-sample": 1.2}
+          "10-mellow-sample": 1.2, "11-warm-sample": 1.2, "10b-faint-allure-sample": 1.2,
+          "10c-storyteller-sample": 1.2}
 # 8-velvet-now: the reader as installed on 2026-12-24 (lean at 1.2, flat long words read again, clicks and crackle
 # hushed) on the page as it is now (the user added a second page), finished like the books
 LEAN_WAYS = ("2-lean", "6-lean-warm", "7-lean-warmer", "8-velvet-now", "9-original-sample", "10-mellow-sample",
-             "11-warm-sample")
+             "11-warm-sample", "10b-faint-allure-sample", "10c-storyteller-sample")
 # 9-original-sample: as 8, but copied from her original design sample (narrators/sultry-velvet), the one the passages
 # the user liked were read from (the user, 2026-12-24: 8 still robotic; lantern-2 is a copy of her)
 ORIGINAL = "velvet-original"
@@ -84,6 +85,20 @@ MILDER = {
                        "reading a novel aloud at a natural audiobook pace, relaxed and engaged; a full, rich, resonant "
                        "tone, clear and smooth, a clean studio recording with soft, barely audible breaths between "
                        "phrases, not seductive, never theatrical."),
+    # Between 10 and 11 (the user, 2026-12-27: 10 is the best, "a tad too sensual"; 11 without allure went robotic):
+    # 10b the allure down to its faintest, 10c the allure swapped for a storyteller's pull, so she keeps her life
+    "10b-faint-allure-sample": ("velvet-faint-allure",
+                                "A woman in her thirties with a low, velvety, warm voice and a neutral American "
+                                "accent, reading a novel aloud at a natural audiobook pace, warm and expressive with "
+                                "only the faintest hint of allure; a full, rich, resonant tone, clear and smooth, a "
+                                "clean studio recording with soft, barely audible breaths between phrases, never "
+                                "theatrical."),
+    "10c-storyteller-sample": ("velvet-storyteller",
+                               "A woman in her thirties with a low, velvety, warm voice and a neutral American "
+                               "accent, reading a novel aloud at a natural audiobook pace as a captivating "
+                               "storyteller, expressive and engaged, drawing the listener into the story; a full, "
+                               "rich, resonant tone, clear and smooth, a clean studio recording with soft, barely "
+                               "audible breaths between phrases, never theatrical."),
 }
 # The finished copies (<way>-finished.wav) get what the server would add: a faint decay so words don't stop dead (the
 # user chose reflections within 26 ms; 97 ms was heard as a room), and a faint room tone so pauses aren't digital silence
