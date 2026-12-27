@@ -30,3 +30,16 @@ def test_dehum_turns_down_her_low_notes_and_keeps_the_rest(tmp_path):
     taper.main([path, path, "--dehum"])
     out, _ = sf.read(path, dtype="float32")
     assert db(out) - db(low) < -4.5
+
+
+def test_tempo_makes_her_sample_slower(tmp_path):
+    import shutil
+    import pytest
+    if not shutil.which("ffmpeg"):
+        pytest.skip("no ffmpeg")
+    path = str(tmp_path / "voice.wav")
+    t = np.arange(24000) / 24000
+    sf.write(path, (0.2 * np.sin(2 * np.pi * 200 * t)).astype(np.float32), 24000)
+    taper.main([path, path, "--tempo", "0.95"])
+    out, _ = sf.read(path, dtype="float32")
+    assert abs(len(out) / 24000 - 1 / 0.95) < 0.03

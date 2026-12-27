@@ -336,7 +336,7 @@ def original_voice(folder: str, name: str = ORIGINAL):
     return sample_voice(os.path.join(folder, "voice.wav"), os.path.join(folder, "voice.txt"), name)
 
 
-def sample_voice(clip: str, words: str, name: str, dehum: bool = False):
+def sample_voice(clip: str, words: str, name: str, dehum: bool = False, tempo: float = 1.0):
     """(prompt items, loudness) of any sample clip with its words beside it, registered as name; None if missing.
     `dehum`: the clip through listening.dehummed first, as velvet-pick -Dehum installs it."""
     import soundfile as sf
@@ -349,6 +349,8 @@ def sample_voice(clip: str, words: str, name: str, dehum: bool = False):
     audio = audio if audio.ndim == 1 else audio.mean(axis=1)
     if dehum:
         audio = listening.dehummed(audio, rate)
+    if abs(tempo - 1.0) > 0.005:
+        audio = qs.stretch(audio, rate, tempo)     # she follows her sample's pace
     items = qs.state["model"].create_voice_clone_prompt(ref_audio=(listening.tapered(audio, rate), rate), ref_text=said)
     qs.voices[name] = (items, qs.loudness(audio, rate))
     if rate != qs.RATE:
@@ -375,6 +377,10 @@ def main() -> None:
                          "listening.dehummed (their ways end in -dehum-sample). Only the sample: filtering the reading "
                          "too cut her twice - lows 12 dB down, her body gone (the user, 2026-12-27: \"the midtones are "
                          "missing\")")
+    ap.add_argument("--tempo", type=float, default=1.0,
+                    help="the --sample takes' samples at this speed first, pitch kept (0.95: 5%% slower - she reads "
+                         "at her sample's pace; the user, 2026-12-27: 10b-long's 169 wpm a little fast, 150 slow); "
+                         "their ways end in -t95")
     ap.add_argument("--designs-only", action="store_true",
                     help="only design the DESIGNS clips (into samples/designs) for listening, then stop")
     args = ap.parse_args()
@@ -394,7 +400,7 @@ def main() -> None:
     page = paragraphs(text)
     os.makedirs(args.out, exist_ok=True)
     os.makedirs(os.path.join(args.out, SAMPLES_DIR), exist_ok=True)
-    tag = "-dehum" if args.dehum else ""
+    tag = ("-dehum" if args.dehum else "") + (f"-t{round(args.tempo * 100)}" if abs(args.tempo - 1) > 0.005 else "")
     extras = {f"{12 + i}-{os.path.basename(path)}{tag}-sample": path for i, path in enumerate(args.sample)}
 
     def place(way: str) -> str:
@@ -437,7 +443,8 @@ def main() -> None:
                         continue
                     audio = read_way(way, page, *found, ORIGINAL)
                 elif way in extras:
-                    found = sample_voice(extras[way] + ".wav", extras[way] + ".txt", way, dehum=args.dehum)
+                    found = sample_voice(extras[way] + ".wav", extras[way] + ".txt", way, dehum=args.dehum,
+                                         tempo=args.tempo)
                     if found is None:
                         print(f"{way}: no {extras[way]}.wav with its .txt - left out", flush=True)
                         continue

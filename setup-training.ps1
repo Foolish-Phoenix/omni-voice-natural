@@ -76,6 +76,8 @@ param(
   # -Stage velvet-pick -Dehum: her low undertone turned down in her sample, which the reader copies (with
   # velvet-compare -Samples: the page read that way)
   [switch]$Dehum,
+  # -Stage velvet-pick / velvet-compare -Samples: her sample at this speed first (0.95 = 5% slower; she reads at its pace)
+  [ValidateRange(0.8, 1.2)][double]$Tempo = 1.0,
   [switch]$Own,   # velvet-cast-pick: the character's own designed voice, not velvet doing it
   [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest = @()
 )
@@ -230,7 +232,7 @@ if ($Stage -eq 'velvet-pick') {
   Copy-Item -Force "$pick.wav" (Join-Path $velvet 'voice.wav')
   Copy-Item -Force "$pick.txt" (Join-Path $velvet 'voice.txt')
   # tapered at its ends, no click (the code just fetched, in the reader's image)
-  docker run --rm -v "${src}:/src:ro" -v "${velvet}:/v" -w /src balaur-qwen-test python -m balaur.taper /v/voice.wav /v/voice.wav @(if ($Dehum) { '--dehum' })
+  docker run --rm -v "${src}:/src:ro" -v "${velvet}:/v" -w /src balaur-qwen-test python -m balaur.taper /v/voice.wav /v/voice.wav @(if ($Dehum) { '--dehum' }) @(if ($Tempo -ne 1.0) { '--tempo', $Tempo.ToString([Globalization.CultureInfo]::InvariantCulture) })
   if ($LASTEXITCODE -ne 0) { Write-Host 'Tapering the sample failed - it is used as it is (the reader tapers it when it loads it).' -ForegroundColor Yellow }
   if (docker ps -q -f 'name=^balaur-qwen$') { docker restart balaur-qwen | Out-Null; Write-Host 'The Qwen reader restarts with it (about a minute).' }
   Write-Host "`n$Name is velvet's base clip now ($velvet)$(if ($Dehum) { ', her undertone turned down' })." -ForegroundColor Green
@@ -421,6 +423,7 @@ try {
     }
     if ($DesignsOnly) { $sample += '--designs-only' }
     if ($Dehum) { $sample += '--dehum' }
+    if ($Tempo -ne 1.0) { $sample += '--tempo', $Tempo.ToString([Globalization.CultureInfo]::InvariantCulture) }
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${data}:/data:ro" $QwenImage python -m balaur.velvet_compare --text /work/compare-page.txt --out /work/velvet-compare @sample
   } elseif ($Stage -eq 'velvet-data') {
     $data = Join-Path (Split-Path $Dir -Parent) 'qwen-server'
