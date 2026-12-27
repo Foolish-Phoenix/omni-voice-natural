@@ -238,6 +238,67 @@ def design_milder(root: str, device: str = "cuda:0") -> None:
     _release()
 
 
+# Candidates in 10b's tone (the user, 2026-12-27: 10b slightly better, its pace fine, "just a tad robotic in the long
+# sentences"): her 10b description asking for intonation that moves through long sentences, and a longer line with a
+# long, flowing sentence in it - the sample is all Qwen copies, and a 10 s single sentence shows it no long melody.
+# Designed as clips only (--designs-only, minutes), listened to, and the chosen one read with -Samples <name>
+LONG_LINE = ("The rain had finally eased by the time they reached the old stone bridge, and for a long moment neither "
+             "of them spoke, listening instead to the river running high and fast beneath them. Then she laughed, "
+             "softly, and the sound surprised them both.")
+TONE_10B = ("A woman in her thirties with a low, velvety, warm voice and a neutral American accent, reading a novel "
+            "aloud at a natural audiobook pace, warm and expressive with only the faintest hint of allure{extra}; a "
+            "full, rich, resonant tone, clear and smooth, a clean studio recording with soft, barely audible breaths "
+            "between phrases, never theatrical.")
+FLOWING = ", her intonation rising and falling naturally through long sentences, every phrase shaped"
+# name: (description, design seed, line)
+DESIGNS = {
+    "velvet-10b-long": (TONE_10B.format(extra=""), 1234, LONG_LINE),
+    "velvet-10b-flow": (TONE_10B.format(extra=FLOWING), 1234, LONG_LINE),
+    "velvet-10b-flow-7": (TONE_10B.format(extra=FLOWING), 7, LONG_LINE),
+    "velvet-10b-flow-42": (TONE_10B.format(extra=FLOWING), 42, LONG_LINE),
+    "velvet-10b-flow-99": (TONE_10B.format(extra=FLOWING), 99, LONG_LINE),
+}
+DESIGNS_DIR = os.path.join("samples", "designs")
+
+
+def design_clips(root: str, listen: str, device: str = "cuda:0") -> list:
+    """DESIGNS made into root/<name> if missing and copied to listen/<name>.wav (.txt beside, for -Samples); a line
+    per clip: its length and pace."""
+    import shutil
+
+    import soundfile as sf
+    import torch
+
+    from balaur.qwen_test import DESIGN, LANGUAGE, _load, _release
+
+    os.makedirs(listen, exist_ok=True)
+    todo = [n for n in DESIGNS if not os.path.exists(os.path.join(root, n, "voice.wav"))]
+    if todo:
+        model = _load(DESIGN, device)
+        with torch.inference_mode():
+            for name in todo:
+                text, seed, line = DESIGNS[name]
+                folder = os.path.join(root, name)
+                os.makedirs(folder, exist_ok=True)
+                torch.manual_seed(seed)
+                wavs, rate = model.generate_voice_design(text=line, instruct=text, language=LANGUAGE)
+                sf.write(os.path.join(folder, "voice.wav"),
+                         listening.trim(np.asarray(wavs[0], dtype=np.float32).squeeze(), rate), rate)
+                for file, words in (("voice.txt", line), ("description.txt", text)):
+                    with open(os.path.join(folder, file), "w", encoding="utf-8") as fh:
+                        fh.write(words + "\n")
+                print(f"Designed: {name}", flush=True)
+        del model
+        _release()
+    lines = []
+    for name, (_, _, line) in DESIGNS.items():
+        for src, dst in (("voice.wav", name + ".wav"), ("voice.txt", name + ".txt")):
+            shutil.copyfile(os.path.join(root, name, src), os.path.join(listen, dst))
+        info = sf.info(os.path.join(listen, name + ".wav"))
+        lines.append(f"{name}: {info.duration:.1f} s, {len(line.split()) / info.duration * 60:.0f} wpm")
+    return lines
+
+
 def original_voice(folder: str, name: str = ORIGINAL):
     """(prompt items, loudness) of a design sample (her original by default), registered as name for the judge; None
     if missing."""
@@ -275,7 +336,14 @@ def main() -> None:
                     help="a take to read the page from as well (path without .wav, its .txt beside it), e.g. a cast "
                          "take the user liked (2026-12-26: f22-4, m21-3...); again for more; their ways are "
                          "12-<name>-sample, 13-..., in the order given")
+    ap.add_argument("--designs-only", action="store_true",
+                    help="only design the DESIGNS clips (into samples/designs) for listening, then stop")
     args = ap.parse_args()
+    if args.designs_only:
+        lines = design_clips(os.path.dirname(args.original.rstrip("/")), os.path.join(args.out, DESIGNS_DIR))
+        print("\n".join(lines), flush=True)
+        print(f"Done - listen to the clips in {os.path.join(args.out, DESIGNS_DIR)}", flush=True)
+        return
     try:
         with open(args.text, encoding="utf-8-sig") as fh:
             text = fh.read()

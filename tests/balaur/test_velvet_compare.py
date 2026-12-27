@@ -130,3 +130,10 @@ def test_a_take_can_be_her_sample_for_the_page(tmp_path):
     found = vc.sample_voice(str(tmp_path / "f22-4.wav"), str(tmp_path / "f22-4.txt"), "12-f22-4-sample")
     assert found[0] == ("prompt", "She said it twice.") and qs.samples["12-f22-4-sample"][1] == "She said it twice."
     assert vc.sample_voice(str(tmp_path / "none.wav"), str(tmp_path / "none.txt"), "x") is None
+
+
+def test_the_10b_candidates_keep_its_tone_and_read_a_long_sentence():
+    assert len(vc.LONG_LINE.split()) >= 40
+    for name, (text, seed, line) in vc.DESIGNS.items():
+        assert "faintest hint of allure" in text and line == vc.LONG_LINE and isinstance(seed, int)
+    assert len({(t, s) for t, s, _ in vc.DESIGNS.values()}) == len(vc.DESIGNS)

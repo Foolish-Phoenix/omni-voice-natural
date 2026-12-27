@@ -71,6 +71,8 @@ param(
   [string]$Branch = 'main',
   # -Stage narrator -Cpu: only each candidate's clip, on the processor, beside a running training (no card needed)
   [switch]$Cpu,
+  # -Stage velvet-compare -DesignsOnly: only the candidate voices' clips (velvet-compare\samples\designs), minutes
+  [switch]$DesignsOnly,
   [switch]$Own,   # velvet-cast-pick: the character's own designed voice, not velvet doing it
   [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest = @()
 )
@@ -398,10 +400,11 @@ try {
     $takes = @($Samples | ForEach-Object { $_ -split '[, ]+' } | Where-Object { $_ })
     if (-not $takes -and $PSBoundParameters.ContainsKey('Name')) { $takes = @($Name) }
     foreach ($one in $takes) {
-      $take = @('velvet-cast\takes-2', 'velvet-cast\takes', 'velvet-cast\clips', 'velvet-samples', 'velvet-say') | Where-Object { (Test-Path (Join-Path $Dir "$_\$one.wav")) -and (Test-Path (Join-Path $Dir "$_\$one.txt")) } | Select-Object -First 1
+      $take = @('velvet-cast\takes-2', 'velvet-cast\takes', 'velvet-cast\clips', 'velvet-samples', 'velvet-say', 'velvet-compare\samples\designs') | Where-Object { (Test-Path (Join-Path $Dir "$_\$one.wav")) -and (Test-Path (Join-Path $Dir "$_\$one.txt")) } | Select-Object -First 1
       if (-not $take) { Stop-With "No $one.wav with its $one.txt in $Dir\velvet-cast or velvet-samples." }
       $sample += '--sample', ('/work/' + ($take -replace '\\', '/') + "/$one")
     }
+    if ($DesignsOnly) { $sample += '--designs-only' }
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${data}:/data:ro" $QwenImage python -m balaur.velvet_compare --text /work/compare-page.txt --out /work/velvet-compare @sample
   } elseif ($Stage -eq 'velvet-data') {
     $data = Join-Path (Split-Path $Dir -Parent) 'qwen-server'
