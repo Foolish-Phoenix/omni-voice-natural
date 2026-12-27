@@ -371,8 +371,10 @@ def main() -> None:
                          "take the user liked (2026-12-26: f22-4, m21-3...); again for more; their ways are "
                          "12-<name>-sample, 13-..., in the order given")
     ap.add_argument("--dehum", action="store_true",
-                    help="the --sample takes read as velvet-pick -Dehum would have her: the sample and the reading "
-                         "through listening.dehummed (their ways end in -dehum-sample)")
+                    help="the --sample takes read as velvet-pick -Dehum would have her: from the sample through "
+                         "listening.dehummed (their ways end in -dehum-sample). Only the sample: filtering the reading "
+                         "too cut her twice - lows 12 dB down, her body gone (the user, 2026-12-27: \"the midtones are "
+                         "missing\")")
     ap.add_argument("--designs-only", action="store_true",
                     help="only design the DESIGNS clips (into samples/designs) for listening, then stop")
     args = ap.parse_args()
@@ -440,8 +442,6 @@ def main() -> None:
                         print(f"{way}: no {extras[way]}.wav with its .txt - left out", flush=True)
                         continue
                     audio = read_way("9-original-sample", page, *found, way)   # read as 9 is
-                    if args.dehum:
-                        audio = listening.dehummed(audio, qs.RATE)
                 elif way in MILDER:
                     name = MILDER[way][0]
                     found = original_voice(os.path.join(os.path.dirname(args.original.rstrip("/")), name), name)

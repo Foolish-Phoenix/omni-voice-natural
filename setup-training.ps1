@@ -73,7 +73,7 @@ param(
   [switch]$Cpu,
   # -Stage velvet-compare -DesignsOnly: only the candidate voices' clips (velvet-compare\samples\designs), minutes
   [switch]$DesignsOnly,
-  # -Stage velvet-pick -Dehum: her low undertone turned down in the sample and in everything she reads (with
+  # -Stage velvet-pick -Dehum: her low undertone turned down in her sample, which the reader copies (with
   # velvet-compare -Samples: the page read that way)
   [switch]$Dehum,
   [switch]$Own,   # velvet-cast-pick: the character's own designed voice, not velvet doing it
@@ -224,8 +224,9 @@ if ($Stage -eq 'velvet-pick') {
     New-Item -ItemType Directory -Force -Path $extra | Out-Null
     Write-Host "A new design: her earlier samples moved to $earlier (not mixed into her voice)."
   }
-  $marker = Join-Path $velvet 'dehum'
-  if ($Dehum) { Set-Content -Path $marker -Value 'listening.DEHUM_FILTER on her readings' } else { Remove-Item -Force $marker -ErrorAction SilentlyContinue }
+  # -Dehum filters the sample only: the reader copies the filtered voice, and filtering her readings as well cut her
+  # twice (the user, 2026-12-27: "the midtones are missing")
+  Remove-Item -Force (Join-Path $velvet 'dehum') -ErrorAction SilentlyContinue
   Copy-Item -Force "$pick.wav" (Join-Path $velvet 'voice.wav')
   Copy-Item -Force "$pick.txt" (Join-Path $velvet 'voice.txt')
   # tapered at its ends, no click (the code just fetched, in the reader's image)
@@ -233,7 +234,6 @@ if ($Stage -eq 'velvet-pick') {
   if ($LASTEXITCODE -ne 0) { Write-Host 'Tapering the sample failed - it is used as it is (the reader tapers it when it loads it).' -ForegroundColor Yellow }
   if (docker ps -q -f 'name=^balaur-qwen$') { docker restart balaur-qwen | Out-Null; Write-Host 'The Qwen reader restarts with it (about a minute).' }
   Write-Host "`n$Name is velvet's base clip now ($velvet)$(if ($Dehum) { ', her undertone turned down' })." -ForegroundColor Green
-  if ($Dehum) { Write-Host 'Her readings get the same filter once the reader is rebuilt with it: -Stage qwen-server.' }
   exit 0
 }
 
