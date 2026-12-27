@@ -305,8 +305,9 @@ def original_voice(folder: str, name: str = ORIGINAL):
     return sample_voice(os.path.join(folder, "voice.wav"), os.path.join(folder, "voice.txt"), name)
 
 
-def sample_voice(clip: str, words: str, name: str):
-    """(prompt items, loudness) of any sample clip with its words beside it, registered as name; None if missing."""
+def sample_voice(clip: str, words: str, name: str, dehum: bool = False):
+    """(prompt items, loudness) of any sample clip with its words beside it, registered as name; None if missing.
+    `dehum`: the clip through listening.dehummed first, as velvet-pick -Dehum installs it."""
     import soundfile as sf
 
     if not (os.path.exists(clip) and os.path.exists(words)):
@@ -315,6 +316,8 @@ def sample_voice(clip: str, words: str, name: str):
         said = fh.read().strip()
     audio, rate = sf.read(clip, dtype="float32")
     audio = audio if audio.ndim == 1 else audio.mean(axis=1)
+    if dehum:
+        audio = listening.dehummed(audio, rate)
     items = qs.state["model"].create_voice_clone_prompt(ref_audio=(listening.tapered(audio, rate), rate), ref_text=said)
     qs.voices[name] = (items, qs.loudness(audio, rate))
     if rate != qs.RATE:
@@ -336,6 +339,9 @@ def main() -> None:
                     help="a take to read the page from as well (path without .wav, its .txt beside it), e.g. a cast "
                          "take the user liked (2026-12-26: f22-4, m21-3...); again for more; their ways are "
                          "12-<name>-sample, 13-..., in the order given")
+    ap.add_argument("--dehum", action="store_true",
+                    help="the --sample takes read as velvet-pick -Dehum would have her: the sample and the reading "
+                         "through listening.dehummed (their ways end in -dehum-sample)")
     ap.add_argument("--designs-only", action="store_true",
                     help="only design the DESIGNS clips (into samples/designs) for listening, then stop")
     args = ap.parse_args()
@@ -355,7 +361,8 @@ def main() -> None:
     page = paragraphs(text)
     os.makedirs(args.out, exist_ok=True)
     os.makedirs(os.path.join(args.out, SAMPLES_DIR), exist_ok=True)
-    extras = {f"{12 + i}-{os.path.basename(path)}-sample": path for i, path in enumerate(args.sample)}
+    tag = "-dehum" if args.dehum else ""
+    extras = {f"{12 + i}-{os.path.basename(path)}{tag}-sample": path for i, path in enumerate(args.sample)}
 
     def place(way: str) -> str:
         """The folder a way's files go in."""
@@ -397,11 +404,13 @@ def main() -> None:
                         continue
                     audio = read_way(way, page, *found, ORIGINAL)
                 elif way in extras:
-                    found = sample_voice(extras[way] + ".wav", extras[way] + ".txt", way)
+                    found = sample_voice(extras[way] + ".wav", extras[way] + ".txt", way, dehum=args.dehum)
                     if found is None:
                         print(f"{way}: no {extras[way]}.wav with its .txt - left out", flush=True)
                         continue
                     audio = read_way("9-original-sample", page, *found, way)   # read as 9 is
+                    if args.dehum:
+                        audio = listening.dehummed(audio, qs.RATE)
                 elif way in MILDER:
                     name = MILDER[way][0]
                     found = original_voice(os.path.join(os.path.dirname(args.original.rstrip("/")), name), name)

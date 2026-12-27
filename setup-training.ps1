@@ -73,7 +73,8 @@ param(
   [switch]$Cpu,
   # -Stage velvet-compare -DesignsOnly: only the candidate voices' clips (velvet-compare\samples\designs), minutes
   [switch]$DesignsOnly,
-  # -Stage velvet-pick -Dehum: her low undertone turned down in the sample and in everything she reads
+  # -Stage velvet-pick -Dehum: her low undertone turned down in the sample and in everything she reads (with
+  # velvet-compare -Samples: the page read that way)
   [switch]$Dehum,
   [switch]$Own,   # velvet-cast-pick: the character's own designed voice, not velvet doing it
   [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest = @()
@@ -419,6 +420,7 @@ try {
       $sample += '--sample', ('/work/' + ($take -replace '\\', '/') + "/$one")
     }
     if ($DesignsOnly) { $sample += '--designs-only' }
+    if ($Dehum) { $sample += '--dehum' }
     docker run --rm --name balaur-lyra-run --gpus all --shm-size 8g -v "${Dir}:/work" -v "${data}:/data:ro" $QwenImage python -m balaur.velvet_compare --text /work/compare-page.txt --out /work/velvet-compare @sample
   } elseif ($Stage -eq 'velvet-data') {
     $data = Join-Path (Split-Path $Dir -Parent) 'qwen-server'
