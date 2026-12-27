@@ -214,7 +214,8 @@ if ($Stage -eq 'velvet-pick') {
   # a designed voice (velvet-compare\samples\designs) is a new woman: her old samples leave extra\ (they would be
   # averaged into her voice) for earlier-<time>\
   $designs = Join-Path $Dir 'velvet-compare\samples\designs'
-  $pick = @('velvet-samples', 'velvet-clips\calm', 'velvet-clips\lively', 'velvet-clips', 'velvet-compare\samples\designs') | ForEach-Object { Join-Path $Dir "$_\$Name" } | Where-Object { Test-Path "$_.wav" } | Select-Object -First 1
+  $designDirs = @(Get-ChildItem -Directory -Recurse $designs -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($Dir.Length + 1) })
+  $pick = @('velvet-samples', 'velvet-clips\calm', 'velvet-clips\lively', 'velvet-clips', 'velvet-compare\samples\designs') + $designDirs | ForEach-Object { Join-Path $Dir "$_\$Name" } | Where-Object { Test-Path "$_.wav" } | Select-Object -First 1
   if (-not $pick) { Stop-With "No $Name.wav in $Dir\velvet-samples or velvet-clips (names like orig-lantern-1, road-2 or lively-dare-2)." }
   $velvet = Join-Path (Split-Path $Dir -Parent) 'qwen-server\voices\velvet'
   $extra = Join-Path $velvet 'extra'
@@ -417,7 +418,9 @@ try {
     $takes = @($Samples | ForEach-Object { $_ -split '[, ]+' } | Where-Object { $_ })
     if (-not $takes -and $PSBoundParameters.ContainsKey('Name')) { $takes = @($Name) }
     foreach ($one in $takes) {
-      $take = @('velvet-cast\takes-2', 'velvet-cast\takes', 'velvet-cast\clips', 'velvet-samples', 'velvet-say', 'velvet-compare\samples\designs') | Where-Object { (Test-Path (Join-Path $Dir "$_\$one.wav")) -and (Test-Path (Join-Path $Dir "$_\$one.txt")) } | Select-Object -First 1
+      # the design clips sit in a folder per batch under velvet-compare\samples\designs
+      $designDirs = @(Get-ChildItem -Directory -Recurse (Join-Path $Dir 'velvet-compare\samples\designs') -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($Dir.Length + 1) })
+      $take = @('velvet-cast\takes-2', 'velvet-cast\takes', 'velvet-cast\clips', 'velvet-samples', 'velvet-say', 'velvet-compare\samples\designs') + $designDirs | Where-Object { (Test-Path (Join-Path $Dir "$_\$one.wav")) -and (Test-Path (Join-Path $Dir "$_\$one.txt")) } | Select-Object -First 1
       if (-not $take) { Stop-With "No $one.wav with its $one.txt in $Dir\velvet-cast or velvet-samples." }
       $sample += '--sample', ('/work/' + ($take -replace '\\', '/') + "/$one")
     }

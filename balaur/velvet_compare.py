@@ -264,6 +264,10 @@ DESIGNS = {
     "velvet-10b-long-99": (TONE_10B.format(extra=""), 99, LONG_LINE),
     "velvet-10b-long-2024": (TONE_10B.format(extra=""), 2024, LONG_LINE),
 }
+# Each batch of design clips in a folder of its own under samples/designs (the user, 2026-12-27)
+GROUPS = {name: "2-10b-long-seeds" if name.startswith("velvet-10b-long-") else "1-10b-long-and-flow" for name in DESIGNS}
+
+
 # How buzzy a voice is: the median harmonics-to-noise ratio of its voiced frames (autocorrelation). velvet-10b-long,
 # heard as droning, measured 7.1 dB; lantern-2 and 10b's reading 5.8, 10-mellow 6.2. Above BUZZY_DB is flagged
 BUZZY_DB = 6.6
@@ -290,8 +294,8 @@ DESIGNS_DIR = os.path.join("samples", "designs")
 
 
 def design_clips(root: str, listen: str, device: str = "cuda:0") -> list:
-    """DESIGNS made into root/<name> if missing and copied to listen/<name>.wav (.txt beside, for -Samples); a line
-    per clip: its length and pace."""
+    """DESIGNS made into root/<name> if missing and copied to listen/<group>/<name>.wav (.txt beside, for -Samples); a
+    line per clip: its length, pace and buzz."""
     import shutil
 
     import soundfile as sf
@@ -299,7 +303,6 @@ def design_clips(root: str, listen: str, device: str = "cuda:0") -> list:
 
     from balaur.qwen_test import DESIGN, LANGUAGE, _load, _release
 
-    os.makedirs(listen, exist_ok=True)
     todo = [n for n in DESIGNS if not os.path.exists(os.path.join(root, n, "voice.wav"))]
     if todo:
         model = _load(DESIGN, device)
@@ -320,9 +323,11 @@ def design_clips(root: str, listen: str, device: str = "cuda:0") -> list:
         _release()
     lines = []
     for name, (_, _, line) in DESIGNS.items():
+        group = os.path.join(listen, GROUPS[name])
+        os.makedirs(group, exist_ok=True)
         for src, dst in (("voice.wav", name + ".wav"), ("voice.txt", name + ".txt")):
-            shutil.copyfile(os.path.join(root, name, src), os.path.join(listen, dst))
-        audio, rate = sf.read(os.path.join(listen, name + ".wav"), dtype="float32")
+            shutil.copyfile(os.path.join(root, name, src), os.path.join(group, dst))
+        audio, rate = sf.read(os.path.join(group, name + ".wav"), dtype="float32")
         audio = audio if audio.ndim == 1 else audio.mean(axis=1)
         seconds, hum = len(audio) / rate, buzz(audio, rate)
         lines.append(f"{name}: {seconds:.1f} s, {len(line.split()) / seconds * 60:.0f} wpm, {BUZZ_NOTE} {hum:.1f}"
