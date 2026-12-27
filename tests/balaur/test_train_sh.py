@@ -312,4 +312,4 @@ def test_velvet_base_clip_candidates_and_pick():
     assert "extra" in pick and "docker restart balaur-qwen" in pick and "C:" not in pick
     assert '"$Remote/velvet-clips"' in ps1
     # picks are found in the calm and lively subfolders (and the old flat folder)
-    assert "@('velvet-samples', 'velvet-clips\\calm', 'velvet-clips\\lively', 'velvet-clips')" in ps1
+    assert "@('velvet-samples', 'velvet-clips\\calm', 'velvet-clips\\lively', 'velvet-clips', 'velvet-compare\\samples\\designs')" in ps1

@@ -289,3 +289,23 @@ def test_without_an_installed_lora_the_reader_reads_as_before(tmp_path):
 def test_a_word_cut_off_at_a_quotes_end_trails_off():
     assert qs.said("“An attack will—” he said.") == "“An attack will…” he said."
     assert qs.said("She waited—then went.") == "She waited—then went."
+
+
+def test_a_voice_marked_dehum_has_its_readings_filtered(monkeypatch):
+    import numpy as np
+    calls = []
+    monkeypatch.setattr(qs.listening, "dehummed", lambda a, r: calls.append(len(a)) or a * 0.5)
+
+    class Model:
+        def generate_voice_clone(self, text, language, voice_clone_prompt, **kw):
+            return [np.full(qs.RATE, 0.2, dtype=np.float32) for _ in text], qs.RATE
+
+    monkeypatch.setattr(qs, "state", {"model": Model()})
+    monkeypatch.setattr(qs, "use_lora", lambda on: None)
+    items = ["prompt"]
+    qs.dehum_items.add(id(items))
+    try:
+        qs.read_pieces(["One line."], items, -20.0)
+    finally:
+        qs.dehum_items.discard(id(items))
+    assert calls

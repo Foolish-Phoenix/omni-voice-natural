@@ -73,6 +73,8 @@ param(
   [switch]$Cpu,
   # -Stage velvet-compare -DesignsOnly: only the candidate voices' clips (velvet-compare\samples\designs), minutes
   [switch]$DesignsOnly,
+  # -Stage velvet-pick -Dehum: her low undertone turned down in the sample and in everything she reads
+  [switch]$Dehum,
   [switch]$Own,   # velvet-cast-pick: the character's own designed voice, not velvet doing it
   [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest = @()
 )
@@ -206,19 +208,31 @@ if ($Stage -eq 'velvet-pick') {
   Step "Velvet's base clip: $Name"
   # the takes live in velvet-clips\calm (the first set) and velvet-clips\lively (the livelier one); older runs left
   # them in velvet-clips itself
-  $pick = @('velvet-samples', 'velvet-clips\calm', 'velvet-clips\lively', 'velvet-clips') | ForEach-Object { Join-Path $Dir "$_\$Name" } | Where-Object { Test-Path "$_.wav" } | Select-Object -First 1
+  # a designed voice (velvet-compare\samples\designs) is a new woman: her old samples leave extra\ (they would be
+  # averaged into her voice) for earlier-<time>\
+  $designs = Join-Path $Dir 'velvet-compare\samples\designs'
+  $pick = @('velvet-samples', 'velvet-clips\calm', 'velvet-clips\lively', 'velvet-clips', 'velvet-compare\samples\designs') | ForEach-Object { Join-Path $Dir "$_\$Name" } | Where-Object { Test-Path "$_.wav" } | Select-Object -First 1
   if (-not $pick) { Stop-With "No $Name.wav in $Dir\velvet-samples or velvet-clips (names like orig-lantern-1, road-2 or lively-dare-2)." }
   $velvet = Join-Path (Split-Path $Dir -Parent) 'qwen-server\voices\velvet'
   $extra = Join-Path $velvet 'extra'
   New-Item -ItemType Directory -Force -Path $extra | Out-Null
   if (Test-Path (Join-Path $velvet 'voice.wav')) { Move-Item -Force (Join-Path $velvet 'voice.wav') (Join-Path $extra ("sample-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.wav')) }
+  if ($pick.StartsWith($designs)) {
+    $earlier = Join-Path $velvet ('earlier-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    Move-Item $extra $earlier
+    New-Item -ItemType Directory -Force -Path $extra | Out-Null
+    Write-Host "A new design: her earlier samples moved to $earlier (not mixed into her voice)."
+  }
+  $marker = Join-Path $velvet 'dehum'
+  if ($Dehum) { Set-Content -Path $marker -Value 'listening.DEHUM_FILTER on her readings' } else { Remove-Item -Force $marker -ErrorAction SilentlyContinue }
   Copy-Item -Force "$pick.wav" (Join-Path $velvet 'voice.wav')
   Copy-Item -Force "$pick.txt" (Join-Path $velvet 'voice.txt')
   # tapered at its ends, no click (the code just fetched, in the reader's image)
-  docker run --rm -v "${src}:/src:ro" -v "${velvet}:/v" -w /src balaur-qwen-test python -m balaur.taper /v/voice.wav /v/voice.wav
+  docker run --rm -v "${src}:/src:ro" -v "${velvet}:/v" -w /src balaur-qwen-test python -m balaur.taper /v/voice.wav /v/voice.wav @(if ($Dehum) { '--dehum' })
   if ($LASTEXITCODE -ne 0) { Write-Host 'Tapering the sample failed - it is used as it is (the reader tapers it when it loads it).' -ForegroundColor Yellow }
   if (docker ps -q -f 'name=^balaur-qwen$') { docker restart balaur-qwen | Out-Null; Write-Host 'The Qwen reader restarts with it (about a minute).' }
-  Write-Host "`n$Name is velvet's base clip now ($velvet)." -ForegroundColor Green
+  Write-Host "`n$Name is velvet's base clip now ($velvet)$(if ($Dehum) { ', her undertone turned down' })." -ForegroundColor Green
+  if ($Dehum) { Write-Host 'Her readings get the same filter once the reader is rebuilt with it: -Stage qwen-server.' }
   exit 0
 }
 

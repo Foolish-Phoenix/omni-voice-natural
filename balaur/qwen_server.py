@@ -444,6 +444,10 @@ state = {"model": None, "status": "loading", "lora": False}
 # her speaker embedding alone as it was trained; every other voice (the cast) with it switched off
 LORA_DIR = os.path.join(DATA, "velvet-lora")
 lora_items: set = set()     # id() of the prompt items that read with the LoRA on
+# id() of the prompt items whose readings go through listening.dehummed: a voice whose folder has a file named DEHUM
+# (velvet-pick -Dehum writes it; the user, 2026-12-27)
+dehum_items: set = set()
+DEHUM = "dehum"
 voices: dict = {}           # name → (prompt items, the sample's loudness)
 gpu = threading.Lock()      # one reading at a time on the card
 
@@ -520,6 +524,9 @@ def voice(name: str):
         raw, raw_rate = sf.read(clip, dtype="float32")
         raw = raw if raw.ndim == 1 else raw.mean(axis=1)
         items = model.create_voice_clone_prompt(ref_audio=(listening.tapered(raw, raw_rate), raw_rate), ref_text=words)
+    if os.path.exists(os.path.join(os.path.dirname(clip), DEHUM)):
+        dehum_items.add(id(items))
+        log.info("Voice %s: her low undertone turned down", name)
     if extra:
         more = model.create_voice_clone_prompt(ref_audio=extra, x_vector_only_mode=True)
         embeddings = torch.stack([items[0].ref_spk_embedding] + [m.ref_spk_embedding.to(items[0].ref_spk_embedding)
@@ -617,6 +624,8 @@ def read_pieces(texts: list, items: list, voice_db: float, lean: bool = False, r
     if lean and ref is not None:
         best = [slowed(t, a, ref) for t, a in zip(texts, best)]
     best = [quiet_clicks(a) for a in best]
+    if id(items) in dehum_items:
+        best = [listening.dehummed(a, RATE) for a in best]
     return [cap_pauses(a, longest=LEAN_MAX_PAUSE_S) if lean else cap_pauses(a) for a in best]
 
 

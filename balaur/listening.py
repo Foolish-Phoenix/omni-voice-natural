@@ -9,6 +9,7 @@ passages of passages-private.txt (the user's own book, never in the repo) or, wi
 
 import os
 import re
+import subprocess
 
 import numpy as np
 
@@ -100,3 +101,22 @@ def words_per_minute(texts: list, seconds: float) -> float:
 def summary_line(name: str, texts: list, audio: np.ndarray, rate: int) -> str:
     seconds = len(audio) / rate
     return f"{name}: {seconds:.1f} s, {words_per_minute(texts, seconds)} words per minute"
+
+
+# Her low notes turned down under the clearer part of her voice: the velvet-10b design had "some form of humming
+# undertone as she speaks", following her pitch (the user, 2026-12-27; version B of two chosen): below 90 Hz cut,
+# 6 dB less around 170 Hz (her pitch range), 2.5 dB more clarity at 3.5 kHz. ffmpeg's filters
+DEHUM_FILTER = "highpass=f=90,equalizer=f=170:t=q:w=1.2:g=-6,equalizer=f=3500:t=q:w=1:g=2.5"
+
+
+def dehummed(audio: np.ndarray, rate: int) -> np.ndarray:
+    """The audio through DEHUM_FILTER; unchanged when ffmpeg fails."""
+    raw = np.ascontiguousarray(audio, dtype=np.float32).tobytes()
+    fmt = ["-f", "f32le", "-ar", str(rate), "-ac", "1"]
+    try:
+        out = subprocess.run(["ffmpeg", "-v", "error", *fmt, "-i", "pipe:0", "-af", DEHUM_FILTER, *fmt, "pipe:1"],
+                             input=raw, capture_output=True, timeout=120, check=True).stdout
+    except (OSError, subprocess.SubprocessError):
+        return np.asarray(audio, dtype=np.float32)
+    got = np.frombuffer(out, dtype=np.float32)
+    return got.copy() if len(got) == len(audio) else np.asarray(audio, dtype=np.float32)
