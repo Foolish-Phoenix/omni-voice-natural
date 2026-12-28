@@ -137,7 +137,10 @@ def characters_file(chars=CHARACTERS) -> dict:
 # The cast as the user chose it (2026-12-24, listening to the takes): m22-1-long is really good (velvet doing it), m23
 # and m24 their own designed voices (round 1's picks, read long), f24 left out (velvet reads her); m21 and f21-f23 were
 # passable - their best round-2 take is chosen by ear's proxy (auto_pick). -Stage velvet-cast-pick still overrides
-CHOSEN = {"m22": ("m22-1-long", False), "m23": ("m23-2-long", True), "m24": ("m24-1-long", True)}
+# Since velvet's voice changed (velvet-10b-flow-42, 2026-12-28) every character keeps its own designed voice: her new
+# speaker embedding in a character's prompt made "harsh and drastic changes to each character voice", some midway
+# through a quote (the user, chapter 21 of Trailer Park Elves) - the take's clip and her embedding pull two ways
+CHOSEN = {"m22": ("m22-1-long", True), "m23": ("m23-2-long", True), "m24": ("m24-1-long", True)}
 AUTO = {"m21": (3, 4, 5), "f21": (3, 4, 5), "f22": (3, 4, 5), "f23": (3, 4, 5)}
 RANGE_WEIGHT = 0.3      # a semitone more pitch range weighs as this many fewer flat long words a minute
 
@@ -186,7 +189,7 @@ def auto_pick(out: str) -> list:
                 audio, rate = sf.read(stem + "-as-velvet.wav", dtype="float32")
                 scored.append((flatness(audio if audio.ndim == 1 else audio.mean(axis=1), rate), f"{cid}-{take}"))
         if scored:
-            picks[cid] = (min(scored)[1], False)
+            picks[cid] = (min(scored)[1], True)
     os.makedirs(os.path.join(out, "clips"), exist_ok=True)
     voices = []
     for cid, (name, own) in picks.items():

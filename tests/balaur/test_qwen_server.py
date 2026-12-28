@@ -329,3 +329,21 @@ def test_a_take_breathier_than_her_sample_is_read_again(monkeypatch):
     monkeypatch.setattr(qs, "LEAN_SPREAD_SHARE", 0.0)
     assert qs.liveliness(text, clean, ref) == 0.0
     assert qs.liveliness(text, airy, ref) > 0.0
+
+
+def test_cast_voices_read_at_the_steadier_temperature(monkeypatch):
+    import numpy as np
+    seen = []
+
+    class Model:
+        def generate_voice_clone(self, text, language, voice_clone_prompt, **kw):
+            seen.append(kw.get("temperature"))
+            return [np.full(qs.RATE, 0.2, dtype=np.float32) for _ in text], qs.RATE
+
+    monkeypatch.setattr(qs, "state", {"model": Model()})
+    monkeypatch.setattr(qs, "use_lora", lambda on: None)
+    monkeypatch.setattr(qs, "voice", lambda name: (["p"], -20.0))
+    monkeypatch.setattr(qs, "sample_measure", lambda name: None)
+    qs.read("A line.", qs.BANK_PREFIX + "m22")
+    qs.read("A line.", "velvet")
+    assert seen[0] == qs.CAST_TEMPERATURE and seen[-1] == qs.SAMPLING["temperature"]

@@ -62,7 +62,7 @@ def test_the_cast_is_chosen_as_the_user_said_and_the_least_flat_take_for_the_res
     assert picked == ["m22-1-long", "f21-4"]
     bank = json.loads((tmp_path / "voicebank.json").read_text())
     assert bank["speaker"] == "velvet" and bank["auto"] is True
-    assert [(v["id"], v["own"]) for v in bank["voices"]] == [("m22", False), ("f21", False)]
+    assert [(v["id"], v["own"]) for v in bank["voices"]] == [("m22", True), ("f21", True)]
     assert (tmp_path / "clips" / "f21.wav").exists() and (tmp_path / "clips" / "m22.txt").exists()
 
 

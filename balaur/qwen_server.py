@@ -551,6 +551,9 @@ def voice(name: str):
 # 2026-12-24). QWEN_TEMPERATURE sets another
 TEMPERATURE = 1.2
 SAMPLING = {"temperature": float(os.environ.get("QWEN_TEMPERATURE") or TEMPERATURE)}
+# The cast's voices read steadier, at Qwen's own default: at 1.2 each quote came out a different person (the user,
+# 2026-12-28, chapter 21 of Trailer Park Elves - "harsh and drastic changes to each character voice")
+CAST_TEMPERATURE = 0.9
 
 
 def liveliness(text: str, audio: np.ndarray, ref: dict, rate: int = RATE) -> float:
@@ -593,7 +596,8 @@ def stretch(audio: np.ndarray, rate: int, tempo: float) -> np.ndarray:
     return got.copy() if len(got) else audio
 
 
-def read_pieces(texts: list, items: list, voice_db: float, lean: bool = False, ref: dict = None) -> list:
+def read_pieces(texts: list, items: list, voice_db: float, lean: bool = False, ref: dict = None,
+                sampling: dict = None) -> list:
     """Each piece read in one pass on the card together (much faster than one by one); the pieces at fault are read
     again together, up to TAKES passes; the cleanest take of each is kept, its long pauses shortened. `lean`: only
     plainly broken takes are read again (LEAN_TAKES), only overlong pauses shortened, her endings kept."""
@@ -610,7 +614,8 @@ def read_pieces(texts: list, items: list, voice_db: float, lean: bool = False, r
             lora = id(items) in lora_items
             use_lora(lora)
             got, rate = state["model"].generate_voice_clone(text=batch, language=LORA_LANGUAGE if lora else LANGUAGE,
-                                                            voice_clone_prompt=items * len(batch), **SAMPLING)
+                                                            voice_clone_prompt=items * len(batch),
+                                                            **(SAMPLING if sampling is None else sampling))
             wavs += list(got)
         again = []
         for i, wav in zip(todo, wavs):
@@ -871,7 +876,9 @@ def read(text: str, name: str) -> np.ndarray:
     items, voice_db = voice(name)
     lean = MODE != "pieces"
     plan = lean_units(said(text)) if lean else units(said(text))
-    audios = read_pieces([p for p, _ in plan], items, voice_db, lean=lean, ref=sample_measure(name) if lean else None)
+    cast = name.startswith(BANK_PREFIX)
+    audios = read_pieces([p for p, _ in plan], items, voice_db, lean=lean, ref=sample_measure(name) if lean else None,
+                         sampling={**SAMPLING, "temperature": CAST_TEMPERATURE} if cast else None)
     parts = []
     for audio, (_, gap) in zip(audios, plan):
         parts.append(audio)
