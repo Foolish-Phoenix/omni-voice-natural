@@ -631,7 +631,8 @@ def read_pieces(texts: list, items: list, voice_db: float, lean: bool = False, r
 
 # Words Qwen says wrong, spelled the way they sound (the user, 2026-12-23: "Agatha" and "close"). More can go in
 # /data/say.json without a new build: {"Agatha": "Aggatha"} (whole words, case kept for the first letter).
-SAY = {"Agatha": "Aggatha"}
+# "confidante" came out with its final e said (the user, 2026-12-28); it sounds just like "confidant"
+SAY = {"Agatha": "Aggatha", "confidante": "confidant", "confidantes": "confidants"}
 SAY_FILE = os.path.join(DATA, "say.json")
 # "close" the verb (shut) sounds "cloze"; the adjective (near) "cloase" (she said "clos", like "clause" - the user,
 # 2026-12-23; "clohss" still did, "cloase" picked by ear from velvet-say, 2026-12-24):

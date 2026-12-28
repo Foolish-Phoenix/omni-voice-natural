@@ -309,3 +309,7 @@ def test_a_voice_marked_dehum_has_its_readings_filtered(monkeypatch):
     finally:
         qs.dehum_items.discard(id(items))
     assert calls
+
+
+def test_confidante_is_said_without_its_final_e():
+    assert qs.said("Her Confidante and confidantes.") == "Her Confidant and confidants."
