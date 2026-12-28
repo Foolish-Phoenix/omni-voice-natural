@@ -77,6 +77,10 @@ LEAN_PACE_SHARE = 1.10
 LEAN_SPREAD_SHARE = 0.75
 LEAN_EVEN_PAUSES_SD = 0.12   # pause lengths varying less than this (seconds) over LEAN_EVEN_MIN pauses: a metronome
 LEAN_EVEN_MIN = 5
+# A take breathier than her sample - its harmonics-to-noise ratio more than this many dB below the sample's - is read
+# again (the user, 2026-12-28: velvet-10b-flow-42 got "really breathy" in places toward the end; it must stay as
+# breathy as at the start). The breathy stretches measured 5.5 against her 6.5
+LEAN_BREATH_DROP_DB = 0.7
 LEAN_FLAT_SHARE = 1.3        # more flat long words a minute than this share of her sample's: read again
 # The best take still rushed: slowed (pitch kept) to LEAN_PACE_TARGET of the sample's pace, by LEAN_SLOWEST at most
 LEAN_PACE_TARGET = 1.05
@@ -557,6 +561,8 @@ def liveliness(text: str, audio: np.ndarray, ref: dict, rate: int = RATE) -> flo
         off += max(0.0, LEAN_SPREAD_SHARE - m["spread"] / ref["spread"]) * 5
     if ref.get("flat"):
         off += max(0.0, m["flat"] / ref["flat"] - LEAN_FLAT_SHARE) * 3
+    if ref.get("breath"):
+        off += max(0.0, ref["breath"] - LEAN_BREATH_DROP_DB - m["breath"]) * 3
     gaps = [(e - s) * HOP_S for s, e in phrase_end.pauses(audio / (np.abs(audio).max() + 1e-9), rate)]
     if len(gaps) >= LEAN_EVEN_MIN:
         off += max(0.0, LEAN_EVEN_PAUSES_SD - float(np.std(gaps))) * 10
@@ -755,7 +761,7 @@ def measures(text: str, audio: np.ndarray, rate: int = RATE) -> dict:
     seconds = max(len(audio) / rate, 1e-6)
     return {"pitch": float(np.median(st)) if len(st) else 0.0, "spread": float(np.std(st)) if len(st) else 0.0,
             "wpm": len(WORD.findall(text)) / seconds * 60, "loud": loudness(audio, rate),
-            "flat": flat_stretches(audio, rate) / seconds * 60}
+            "flat": flat_stretches(audio, rate) / seconds * 60, "breath": listening.harmonics_to_noise(audio, rate)}
 
 
 def deviation(m: dict, history) -> float:

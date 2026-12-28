@@ -120,3 +120,22 @@ def dehummed(audio: np.ndarray, rate: int) -> np.ndarray:
         return np.asarray(audio, dtype=np.float32)
     got = np.frombuffer(out, dtype=np.float32)
     return got.copy() if len(got) == len(audio) else np.asarray(audio, dtype=np.float32)
+
+
+def harmonics_to_noise(audio: np.ndarray, rate: int) -> float:
+    """Median harmonics-to-noise ratio in dB of the voiced 40 ms frames (pitch 70-400 Hz, autocorrelation); 0 when
+    none. Lower is breathier (air in the voice), higher buzzier (a drone): lantern-2 5.8, the droning 10b-long 7.1."""
+    size, hop = int(rate * 0.04), int(rate * 0.02)
+    lo, hi = rate // 400, rate // 70
+    vals = []
+    for start in range(0, len(audio) - size, hop):
+        x = np.asarray(audio[start:start + size], dtype=np.float64)
+        if np.sqrt((x ** 2).mean()) < 0.01:
+            continue
+        x = x - x.mean()
+        ac = np.correlate(x, x, "full")[size - 1:]
+        ac = ac / (ac[0] + 1e-9)
+        r = ac[lo + int(np.argmax(ac[lo:hi]))]
+        if r > 0.3:
+            vals.append(10 * np.log10(r / (1 - r + 1e-6)))
+    return float(np.median(vals)) if vals else 0.0

@@ -313,3 +313,19 @@ def test_a_voice_marked_dehum_has_its_readings_filtered(monkeypatch):
 
 def test_confidante_is_said_without_its_final_e():
     assert qs.said("Her Confidante and confidantes.") == "Her Confidant and confidants."
+
+
+def test_a_take_breathier_than_her_sample_is_read_again(monkeypatch):
+    import numpy as np
+    rate = qs.RATE
+    t = np.arange(rate * 2) / rate
+    clean = (0.3 * np.sin(2 * np.pi * 180 * t)).astype(np.float32)
+    airy = clean + (0.12 * np.random.default_rng(5).standard_normal(len(t))).astype(np.float32)
+    text = "one two three four five six"
+    ref = qs.measures(text, clean)
+    monkeypatch.setattr(qs, "LEAN_PACE_SHARE", 99.0)
+    monkeypatch.setattr(qs, "LEAN_EVEN_MIN", 999)
+    monkeypatch.setattr(qs, "LEAN_FLAT_SHARE", 99.0)
+    monkeypatch.setattr(qs, "LEAN_SPREAD_SHARE", 0.0)
+    assert qs.liveliness(text, clean, ref) == 0.0
+    assert qs.liveliness(text, airy, ref) > 0.0

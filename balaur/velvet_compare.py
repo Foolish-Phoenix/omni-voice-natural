@@ -275,22 +275,8 @@ BUZZ_NOTE = "buzz (lantern-2 5.8, the droning 10b-long 7.1)"
 
 
 def buzz(audio: np.ndarray, rate: int) -> float:
-    """Median harmonics-to-noise ratio in dB of the voiced 40 ms frames (pitch 70-400 Hz); 0 when none."""
-    size, hop = int(rate * 0.04), int(rate * 0.02)
-    lo, hi = rate // 400, rate // 70
-    vals = []
-    for start in range(0, len(audio) - size, hop):
-        x = audio[start:start + size].astype(np.float64)
-        if np.sqrt((x ** 2).mean()) < 0.01:
-            continue
-        x = x - x.mean()
-        ac = np.correlate(x, x, "full")[size - 1:]
-        ac = ac / (ac[0] + 1e-9)
-        r = ac[lo + int(np.argmax(ac[lo:hi]))]
-        if r > 0.3:
-            vals.append(10 * np.log10(r / (1 - r + 1e-6)))
-    return float(np.median(vals)) if vals else 0.0
-DESIGNS_DIR = os.path.join("samples", "designs")
+    """Median harmonics-to-noise ratio in dB (listening.harmonics_to_noise)."""
+    return listening.harmonics_to_noise(audio, rate)
 
 
 def design_clips(root: str, listen: str, device: str = "cuda:0") -> list:
